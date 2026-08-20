@@ -1,0 +1,22 @@
+{
+  "mcpServers": {
+    "postgres": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-postgres",
+        "postgresql://postgres:password@localhost:5432/myapp_dev"
+      ]
+    },
+    "redis": {
+      "command": "uvx",
+      "args": [
+        "mcp-redis",
+        "--host",
+        "localhost",
+        "--port",
+        "6379"
+      ]
+    }
+  }
+}
