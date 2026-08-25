@@ -42,6 +42,23 @@ class Settings(BaseSettings):
     MEDIA_EVENTS_EXCHANGE: str = "media.events"
     DEAD_LETTER_EXCHANGE: str = "dlx.events"
 
+    # Object Storage (S3-compatible: MinIO local / S3 / R2 prod)
+    S3_ENDPOINT_URL: str = "http://localhost:9000"
+    S3_PUBLIC_ENDPOINT_URL: str = "http://localhost:9000"
+    S3_REGION: str = "us-east-1"
+    S3_ACCESS_KEY_ID: str = "acp_minio_admin"
+    S3_SECRET_ACCESS_KEY: str = "acp_minio_password"
+    S3_MEDIA_BUCKET: str = "acp-media"
+    S3_USE_PATH_STYLE: bool = True
+
+    # Presigned upload constraints
+    PRESIGNED_UPLOAD_EXPIRE_SECONDS: int = 900
+    MAX_UPLOAD_BYTES: int = 100 * 1024 * 1024
+    ALLOWED_UPLOAD_MIME_PREFIXES: list[str] = ["video/"]
+
+    # Storage webhook shared-secret (MinIO bucket notification -> FastAPI)
+    STORAGE_WEBHOOK_TOKEN: str = "dev-insecure-webhook-token-change-me"
+
     @computed_field  # type: ignore[prop-decorator]
     @property
     def DATABASE_URL(self) -> str:

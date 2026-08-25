@@ -49,6 +49,15 @@ services:
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-acp_minio_admin}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-acp_minio_password}
+      # ObjectCreated notifications -> FastAPI webhook (token sent as `Authorization: Bearer`).
+      MINIO_NOTIFY_WEBHOOK_ENABLE_vico: "on"
+      MINIO_NOTIFY_WEBHOOK_ENDPOINT_vico: ${STORAGE_WEBHOOK_ENDPOINT:-http://host.docker.internal:8000/api/v1/webhooks/storage}
+      MINIO_NOTIFY_WEBHOOK_AUTH_TOKEN_vico: ${STORAGE_WEBHOOK_TOKEN:-dev-insecure-webhook-token-change-me}
+      # Durable spool so events survive the API being down during development.
+      MINIO_NOTIFY_WEBHOOK_QUEUE_DIR_vico: /data/.notify-queue
+      MINIO_NOTIFY_WEBHOOK_QUEUE_LIMIT_vico: "1000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "${MINIO_API_PORT:-9000}:9000"
       - "${MINIO_CONSOLE_PORT:-9001}:9001"
@@ -60,6 +69,28 @@ services:
       timeout: 5s
       retries: 5
       start_period: 15s
+    networks:
+      - acp_network
+
+  minio_init:
+    image: minio/mc:latest
+    container_name: acp_minio_init
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-acp_minio_admin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-acp_minio_password}
+      S3_MEDIA_BUCKET: ${S3_MEDIA_BUCKET:-acp-media}
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 \"$$MINIO_ROOT_USER\" \"$$MINIO_ROOT_PASSWORD\" &&
+      mc mb --ignore-existing local/\"$$S3_MEDIA_BUCKET\" &&
+      mc anonymous set none local/\"$$S3_MEDIA_BUCKET\" &&
+      mc event add --ignore-existing local/\"$$S3_MEDIA_BUCKET\" arn:minio:sqs::vico:webhook --event put &&
+      echo 'MinIO bucket + ObjectCreated notification configured'
+      "
+    restart: "no"
     networks:
       - acp_network
 

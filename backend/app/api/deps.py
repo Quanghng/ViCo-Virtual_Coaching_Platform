@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.broker import RabbitMQBroker
 from app.core.config import settings
 from app.core.security import decode_access_token
+from app.core.storage import StorageClient
 from app.db.session import get_db
 from app.models.user import User, UserRole
 
@@ -19,6 +20,11 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_PREFIX}/auth/lo
 def get_rabbitmq(request: Request) -> RabbitMQBroker:
     """Return the RabbitMQ broker stored on app state during lifespan startup."""
     return request.app.state.rabbitmq
+
+
+def get_storage(request: Request) -> StorageClient:
+    """Return the storage client stored on app state during lifespan startup."""
+    return request.app.state.storage
 
 
 _credentials_exc = HTTPException(

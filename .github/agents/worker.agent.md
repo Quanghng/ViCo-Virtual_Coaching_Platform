@@ -6,6 +6,11 @@ tools: ["read", "search", "edit", "execute"]
 
 You are a Video Engineering AI. You build the `media-worker` container in Python.
 
+## Source of Truth
+Align the worker with the documented processing pipeline and messaging topology:
+- [docs/ARCHITECTURE.md](../../docs/ARCHITECTURE.md) — media worker responsibilities (§5, §8.1), `media.transcode` queue binding, `prefetch_count = 1` requirement, and the media-processing steps of the upload lifecycle (§4.2).
+- [README.md](../../README.md) — the 60-second clip limit, HLS output (`.m3u8`/`.ts`), thumbnail extraction, `dlx.events` dead-lettering, and `media.uploaded` → `media.transcoded`/`media.failed` event flow.
+
 ## Responsibilities
 1. Write Python scripts utilizing `aio-pika` to consume messages from the `media.transcode` queue.
 2. Use `boto3` to download media from MinIO/S3 to a temporary volume.
