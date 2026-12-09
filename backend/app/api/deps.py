@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.broker import RabbitMQBroker
 from app.core.config import settings
+from app.core.realtime import RealtimePublisher
 from app.core.security import decode_access_token
 from app.core.storage import StorageClient
 from app.db.session import get_db
@@ -27,6 +28,11 @@ def get_storage(request: Request) -> StorageClient:
     return request.app.state.storage
 
 
+def get_realtime(request: Request) -> RealtimePublisher:
+    """Return the Redis realtime publisher stored on app state during startup."""
+    return request.app.state.realtime
+
+
 _credentials_exc = HTTPException(
     status_code=status.HTTP_401_UNAUTHORIZED,
     detail="Could not validate credentials",
@@ -36,7 +42,7 @@ _credentials_exc = HTTPException(
 
 async def get_current_user(
     token: str = Depends(oauth2_scheme),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> User:
     """Decode the bearer token and return the matching active user."""
     try:

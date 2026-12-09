@@ -24,7 +24,11 @@ AsyncSessionLocal = async_sessionmaker(
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
-    """FastAPI dependency yielding a scoped async DB session."""
+    """FastAPI dependency yielding a scoped async DB session.
+
+    Always use `Depends(get_db, scope="function")`: the default "request" scope
+    commits only after the response is sent, so a failed commit looks like success.
+    """
     async with AsyncSessionLocal() as session:
         try:
             yield session

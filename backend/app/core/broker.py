@@ -8,8 +8,18 @@ from aio_pika.abc import (
 )
 
 from app.core.config import settings
+from app.schemas.events import (
+    MediaFailedEvent,
+    MediaProcessingEvent,
+    MediaTranscodedEvent,
+    MediaUploadedEvent,
+)
 
 logger = logging.getLogger(__name__)
+
+MediaEvent = (
+    MediaUploadedEvent | MediaProcessingEvent | MediaTranscodedEvent | MediaFailedEvent
+)
 
 
 class RabbitMQBroker:
@@ -40,6 +50,22 @@ class RabbitMQBroker:
             "RabbitMQ connected; asserted exchanges '%s' and '%s'",
             settings.MEDIA_EVENTS_EXCHANGE,
             settings.DEAD_LETTER_EXCHANGE,
+        )
+
+    async def publish_media_event(self, event: MediaEvent) -> None:
+        """Publish a durable media lifecycle event keyed by its event type."""
+        message = aio_pika.Message(
+            body=event.model_dump_json().encode(),
+            content_type="application/json",
+            delivery_mode=aio_pika.DeliveryMode.PERSISTENT,
+            message_id=str(event.event_id),
+            correlation_id=str(event.data.asset_id),
+            type=event.event_type.value,
+            timestamp=event.occurred_at,
+        )
+        await self.media_exchange.publish(message, routing_key=event.event_type.value)
+        logger.info(
+            "Published %s for asset %s", event.event_type.value, event.data.asset_id
         )
 
     async def close(self) -> None:

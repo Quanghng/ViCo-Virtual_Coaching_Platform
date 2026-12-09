@@ -27,6 +27,8 @@ class StorageClient(Protocol):
 
     async def head_object(self, key: str) -> ObjectMeta | None: ...
 
+    async def delete_object(self, key: str) -> None: ...
+
 
 class S3StorageClient:
     """aioboto3-backed S3-compatible storage client (MinIO / S3 / R2)."""
@@ -94,3 +96,7 @@ class S3StorageClient:
             size=int(resp.get("ContentLength", 0)),
             content_type=resp.get("ContentType"),
         )
+
+    async def delete_object(self, key: str) -> None:
+        async with self._client(public=False) as client:
+            await client.delete_object(Bucket=self._bucket, Key=key)
