@@ -1,0 +1,593 @@
+import asyncio
+import os
+import subprocess
+import sys
+import uuid
+from datetime import timedelta
+from pathlib import Path
+from unittest.mock import AsyncMock
+
+import pytest
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import delete, func, select
+from sqlalchemy.engine import make_url
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from app.api.deps import get_storage
+from app.api.v1.api import api_router
+from app.core.config import settings
+from app.core.security import create_access_token
+from app.db.session import get_db
+from app.models import (
+    Base,
+    Conversation,
+    MediaAsset,
+    Review,
+    ReviewAnnotation,
+    Submission,
+    SubmissionStatus,
+    User,
+    UserRole,
+)
+from app.models.media_asset import MediaAssetStatus, MediaFailureReason
+from app.services import media_service, submission_service
+
+pytestmark = pytest.mark.anyio
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+@pytest.fixture(scope="module")
+def database_url():
+    database = os.environ.get("VICO_TEST_DATABASE")
+    if not database:
+        pytest.skip(
+            "Set VICO_TEST_DATABASE to a disposable acp_test_* PostgreSQL database"
+        )
+    if not database.startswith("acp_test_") or database == settings.POSTGRES_DB:
+        pytest.fail("Submission tests require a separate acp_test_* database")
+    backend = Path(__file__).resolve().parents[2]
+    environment = {**os.environ, "POSTGRES_DB": database}
+    for direction, revision in (
+        ("upgrade", "head"),
+        ("downgrade", "c7e91d4b02af"),
+        ("upgrade", "head"),
+    ):
+        subprocess.run(
+            [sys.executable, "-m", "alembic", direction, revision],
+            cwd=backend,
+            env=environment,
+            check=True,
+            text=True,
+        )
+    return make_url(settings.DATABASE_URL).set(database=database)
+
+
+@pytest.fixture
+async def submission_api(database_url):
+    engine = create_async_engine(database_url)
+    sessions = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
+    try:
+        async with sessions.begin() as db:
+            for table in reversed(Base.metadata.sorted_tables):
+                await db.execute(delete(table))
+            users = {
+                name: User(
+                    id=uuid.uuid4(),
+                    email=f"{name}@example.com",
+                    hashed_password="unused",
+                    role=role,
+                    is_active=name != "inactive",
+                )
+                for name, role in (
+                    ("client", UserRole.CLIENT),
+                    ("other_client", UserRole.CLIENT),
+                    ("trainer", UserRole.TRAINER),
+                    ("other_trainer", UserRole.TRAINER),
+                    ("inactive", UserRole.TRAINER),
+                    ("admin", UserRole.ADMIN),
+                )
+            }
+            db.add_all(users.values())
+
+        async def override_db():
+            async with sessions() as db:
+                try:
+                    yield db
+                    await db.commit()
+                except Exception:
+                    await db.rollback()
+                    raise
+
+        storage = AsyncMock()
+        storage.create_presigned_put.return_value = "https://storage.example/upload"
+        app = FastAPI()
+        app.include_router(api_router, prefix="/api/v1")
+        app.dependency_overrides[get_db] = override_db
+        app.dependency_overrides[get_storage] = lambda: storage
+        async with AsyncClient(
+            transport=ASGITransport(app=app, raise_app_exceptions=False),
+            base_url="http://test",
+        ) as client:
+            yield client, sessions, users, storage
+    finally:
+        await engine.dispose()
+
+
+def authorization(user):
+    token = create_access_token(subject=str(user.id), role=user.role.value)
+    return {"Authorization": f"Bearer {token}"}
+
+
+async def create_draft(client, users):
+    response = await client.post(
+        "/api/v1/submissions",
+        headers=authorization(users["client"]),
+        json={"trainer_id": str(users["trainer"].id), "title": "  Technique review  "},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def upload_payload(submission_id=None):
+    payload = {"filename": "clip.mp4", "mime_type": "video/mp4", "size_bytes": 1024}
+    if submission_id is not None:
+        payload["submission_id"] = submission_id
+    return payload
+
+
+async def test_create_and_read_authorization(submission_api):
+    client, sessions, users, _ = submission_api
+    draft = await create_draft(client, users)
+    assert draft["status"] == "DRAFT"
+    assert draft["title"] == "Technique review"
+    assert draft["client_id"] == str(users["client"].id)
+    assert draft["media_asset"] is None
+    async with sessions() as db:
+        conversation = await db.get(Conversation, uuid.UUID(draft["conversation_id"]))
+        assert conversation.client_id == users["client"].id
+        assert conversation.trainer_id == users["trainer"].id
+    for name in ("client", "trainer", "admin", "other_client", "other_trainer"):
+        allowed = name in ("client", "trainer", "admin")
+        response = await client.get(
+            f"/api/v1/submissions/{draft['id']}", headers=authorization(users[name])
+        )
+        assert response.status_code == (200 if allowed else 404)
+        response = await client.get(
+            "/api/v1/submissions", headers=authorization(users[name])
+        )
+        assert response.status_code == 200
+        assert len(response.json()) == (1 if allowed else 0)
+    assert (await client.get("/api/v1/submissions")).status_code == 401
+    for name in ("trainer", "admin", "inactive"):
+        response = await client.post(
+            "/api/v1/submissions",
+            headers=authorization(users[name]),
+            json={"trainer_id": str(users["trainer"].id), "title": "Review"},
+        )
+        assert response.status_code == 403
+
+
+@pytest.mark.parametrize("trainer", ["inactive", "client", "admin", "missing"])
+async def test_invalid_trainer_does_not_create_submission(submission_api, trainer):
+    client, sessions, users, _ = submission_api
+    trainer_id = uuid.uuid4() if trainer == "missing" else users[trainer].id
+    response = await client.post(
+        "/api/v1/submissions",
+        headers=authorization(users["client"]),
+        json={"trainer_id": str(trainer_id), "title": "Review"},
+    )
+    assert response.status_code == 422
+    async with sessions() as db:
+        assert await db.scalar(select(func.count()).select_from(Submission)) == 0
+
+
+@pytest.mark.parametrize(
+    "fields", [{"title": " "}, {"status": "READY"}, {"client_id": str(uuid.uuid4())}]
+)
+async def test_clients_cannot_inject_submission_state(submission_api, fields):
+    client, _, users, _ = submission_api
+    response = await client.post(
+        "/api/v1/submissions",
+        headers=authorization(users["client"]),
+        json={"trainer_id": str(users["trainer"].id), "title": "Review", **fields},
+    )
+    assert response.status_code == 422
+
+
+async def test_upload_authorization_and_concurrent_reservation(submission_api):
+    client, sessions, users, storage = submission_api
+    draft = await create_draft(client, users)
+    for name, status_code in (("other_client", 404), ("admin", 404), ("trainer", 403)):
+        response = await client.post(
+            "/api/v1/media/request-upload",
+            headers=authorization(users[name]),
+            json=upload_payload(draft["id"]),
+        )
+        assert response.status_code == status_code
+    storage.create_presigned_put.assert_not_awaited()
+    responses = await asyncio.gather(
+        *(
+            client.post(
+                "/api/v1/media/request-upload",
+                headers=authorization(users["client"]),
+                json=upload_payload(draft["id"]),
+            )
+            for _ in range(2)
+        )
+    )
+    assert sorted(response.status_code for response in responses) == [201, 409]
+    async with sessions() as db:
+        assert await db.scalar(select(func.count()).select_from(MediaAsset)) == 1
+        submission = await db.get(Submission, uuid.UUID(draft["id"]))
+        assert submission.status == SubmissionStatus.PENDING
+
+
+async def test_storage_quota(submission_api, monkeypatch):
+    client, sessions, users, _ = submission_api
+    monkeypatch.setattr(settings, "USER_STORAGE_QUOTA_BYTES", 2048)
+
+    async def upload():
+        return await client.post(
+            "/api/v1/media/request-upload",
+            headers=authorization(users["client"]),
+            json=upload_payload(),
+        )
+
+    # Concurrent requests serialise on the user row: only two 1024-byte uploads fit.
+    responses = await asyncio.gather(*(upload() for _ in range(3)))
+    assert sorted(r.status_code for r in responses) == [201, 201, 413]
+    async with sessions.begin() as db:
+        assets = (await db.scalars(select(MediaAsset))).all()
+        assets[0].status = MediaAssetStatus.FAILED
+        assets[1].created_at = func.now() - timedelta(
+            seconds=settings.PRESIGNED_UPLOAD_EXPIRE_SECONDS + 1
+        )
+    # Failed assets and expired reservations no longer count.
+    assert (await upload()).status_code == 201
+    assert (await upload()).status_code == 201
+    assert (await upload()).status_code == 413
+    other = await client.post(
+        "/api/v1/media/request-upload",
+        headers=authorization(users["other_client"]),
+        json=upload_payload(),
+    )
+    assert other.status_code == 201
+
+
+async def test_signing_failure_rolls_back_reservation(submission_api):
+    client, sessions, users, storage = submission_api
+    draft = await create_draft(client, users)
+    storage.create_presigned_put.side_effect = RuntimeError("Signing unavailable")
+    response = await client.post(
+        "/api/v1/media/request-upload",
+        headers=authorization(users["client"]),
+        json=upload_payload(draft["id"]),
+    )
+    assert response.status_code == 500
+    async with sessions() as db:
+        assert (
+            await db.get(Submission, uuid.UUID(draft["id"]))
+        ).status == SubmissionStatus.DRAFT
+        assert await db.scalar(select(func.count()).select_from(MediaAsset)) == 0
+
+
+@pytest.mark.parametrize(
+    "outcome", ["ready", "ready_without_processing", "failed", "reviewed"]
+)
+async def test_media_lifecycle_and_replays(submission_api, outcome):
+    client, sessions, users, _ = submission_api
+    draft = await create_draft(client, users)
+    response = await client.post(
+        "/api/v1/media/request-upload",
+        headers=authorization(users["client"]),
+        json=upload_payload(draft["id"]),
+    )
+    assert response.status_code == 201
+    ticket = response.json()
+    asset_id = uuid.UUID(ticket["asset_id"])
+    async with sessions.begin() as db:
+        asset = await media_service.mark_uploaded(
+            db, storage_key=ticket["storage_key"], size_bytes=1024
+        )
+        assert asset is not None
+        assert (
+            await db.get(Submission, uuid.UUID(draft["id"]))
+        ).status == SubmissionStatus.UPLOADED
+        # A retried webhook matches UPLOADED again so it can re-publish.
+        assert (
+            await media_service.mark_uploaded(
+                db, storage_key=ticket["storage_key"], size_bytes=1024
+            )
+            is not None
+        )
+    if outcome != "ready_without_processing":
+        async with sessions.begin() as db:
+            assert (
+                await media_service.mark_transcoding(db, asset_id=asset_id) is not None
+            )
+            assert (
+                await db.get(Submission, uuid.UUID(draft["id"]))
+            ).status == SubmissionStatus.TRANSCODING
+    async with sessions.begin() as db:
+        if outcome == "failed":
+            await media_service.mark_failed(
+                db,
+                asset_id=asset_id,
+                reason=MediaFailureReason.DURATION_EXCEEDED,
+                detail="Too long",
+            )
+        else:
+            await media_service.mark_ready(
+                db,
+                asset_id=asset_id,
+                playback_key="derived/index.m3u8",
+                thumbnail_key="derived/thumb.jpg",
+                duration_seconds=20,
+            )
+    if outcome == "reviewed":
+        async with sessions.begin() as db:
+            submission = await db.get(Submission, uuid.UUID(draft["id"]))
+            submission.status = SubmissionStatus.REVIEWED
+        async with sessions.begin() as db:
+            asset = await db.get(MediaAsset, asset_id)
+            await submission_service.sync_media_status(db, asset)
+    async with sessions.begin() as db:
+        assert (
+            await media_service.mark_uploaded(
+                db, storage_key=ticket["storage_key"], size_bytes=1024
+            )
+            is None
+        )
+        assert await media_service.mark_transcoding(db, asset_id=asset_id) is None
+        assert (
+            await media_service.mark_failed(
+                db,
+                asset_id=asset_id,
+                reason=MediaFailureReason.RETRIES_EXHAUSTED,
+                detail=None,
+            )
+            is None
+        )
+        assert (
+            await media_service.mark_ready(
+                db,
+                asset_id=asset_id,
+                playback_key="late",
+                thumbnail_key="late",
+                duration_seconds=1,
+            )
+            is None
+        )
+    response = await client.get(
+        f"/api/v1/submissions/{draft['id']}", headers=authorization(users["trainer"])
+    )
+    expected = (
+        "FAILED"
+        if outcome == "failed"
+        else "REVIEWED"
+        if outcome == "reviewed"
+        else "READY"
+    )
+    assert response.json()["status"] == expected
+    assert response.json()["media_asset"]["id"] == str(asset_id)
+    response = await client.get(
+        "/api/v1/submissions",
+        params={"status": expected, "limit": 1},
+        headers=authorization(users["trainer"]),
+    )
+    assert len(response.json()) == 1
+    response = await client.get(
+        "/api/v1/submissions",
+        params={"offset": 1},
+        headers=authorization(users["trainer"]),
+    )
+    assert response.json() == []
+
+
+async def test_standalone_upload_remains_supported(submission_api):
+    client, sessions, users, _ = submission_api
+    response = await client.post(
+        "/api/v1/media/request-upload",
+        headers=authorization(users["client"]),
+        json=upload_payload(),
+    )
+    assert response.status_code == 201
+    async with sessions.begin() as db:
+        asset = await media_service.mark_uploaded(
+            db, storage_key=response.json()["storage_key"], size_bytes=1024
+        )
+        assert asset.submission_id is None
+
+
+async def test_media_and_submission_roll_back_together(submission_api):
+    client, sessions, users, _ = submission_api
+    draft = await create_draft(client, users)
+    response = await client.post(
+        "/api/v1/media/request-upload",
+        headers=authorization(users["client"]),
+        json=upload_payload(draft["id"]),
+    )
+    assert response.status_code == 201
+    ticket = response.json()
+    with pytest.raises(RuntimeError, match="Rollback both states"):
+        async with sessions.begin() as db:
+            await media_service.mark_uploaded(
+                db, storage_key=ticket["storage_key"], size_bytes=1024
+            )
+            raise RuntimeError("Rollback both states")
+    async with sessions() as db:
+        assert (
+            await db.get(Submission, uuid.UUID(draft["id"]))
+        ).status == SubmissionStatus.PENDING
+        asset = await db.get(MediaAsset, uuid.UUID(ticket["asset_id"]))
+        assert asset.status.value == "PENDING"
+
+
+async def test_failure_before_uploaded_event_updates_submission(submission_api):
+    client, sessions, users, _ = submission_api
+    draft = await create_draft(client, users)
+    response = await client.post(
+        "/api/v1/media/request-upload",
+        headers=authorization(users["client"]),
+        json=upload_payload(draft["id"]),
+    )
+    assert response.status_code == 201
+    async with sessions.begin() as db:
+        await media_service.mark_failed(
+            db,
+            asset_id=uuid.UUID(response.json()["asset_id"]),
+            reason=MediaFailureReason.SOURCE_NOT_FOUND,
+            detail=None,
+        )
+    async with sessions() as db:
+        assert (
+            await db.get(Submission, uuid.UUID(draft["id"]))
+        ).status == SubmissionStatus.FAILED
+
+
+async def test_trainer_creates_review_and_participants_can_read_it(submission_api):
+    client, sessions, users, _ = submission_api
+    draft = await create_draft(client, users)
+    response = await client.post(
+        "/api/v1/media/request-upload",
+        headers=authorization(users["client"]),
+        json=upload_payload(draft["id"]),
+    )
+    assert response.status_code == 201
+    async with sessions.begin() as db:
+        await media_service.mark_uploaded(
+            db, storage_key=response.json()["storage_key"], size_bytes=1024
+        )
+        await media_service.mark_ready(
+            db,
+            asset_id=uuid.UUID(response.json()["asset_id"]),
+            playback_key="derived/ready/index.m3u8",
+            thumbnail_key="derived/ready/thumb.jpg",
+            duration_seconds=12,
+        )
+
+    payload = {
+        "submission_id": draft["id"],
+        "feedback": "Keep your hips level through the movement.",
+        "annotations": [
+            {"timestamp_seconds": 2.5, "content": "Drive through the lead foot."},
+            {"timestamp_seconds": 8, "content": "Finish with a stable landing."},
+        ],
+    }
+    response = await client.post(
+        "/api/v1/reviews", headers=authorization(users["trainer"]), json=payload
+    )
+    assert response.status_code == 201, response.text
+    review = response.json()
+    assert review["submission_id"] == draft["id"]
+    assert review["trainer_id"] == str(users["trainer"].id)
+    assert [item["timestamp_seconds"] for item in review["annotations"]] == [2.5, 8]
+
+    async with sessions() as db:
+        assert (await db.get(Submission, uuid.UUID(draft["id"]))).status == SubmissionStatus.REVIEWED
+        stored_review = await db.scalar(
+            select(Review).where(Review.submission_id == uuid.UUID(draft["id"]))
+        )
+        assert stored_review is not None
+        assert await db.scalar(
+            select(func.count()).select_from(ReviewAnnotation)
+        ) == 2
+
+    for name in ("client", "trainer", "admin"):
+        response = await client.get(
+            f"/api/v1/reviews/{draft['id']}", headers=authorization(users[name])
+        )
+        assert response.status_code == 200
+        assert response.json()["feedback"] == payload["feedback"]
+
+    for name in ("other_client", "other_trainer"):
+        response = await client.get(
+            f"/api/v1/reviews/{draft['id']}", headers=authorization(users[name])
+        )
+        assert response.status_code == 404
+
+    response = await client.post(
+        "/api/v1/reviews", headers=authorization(users["trainer"]), json=payload
+    )
+    assert response.status_code == 409
+
+
+async def test_only_assigned_trainer_can_create_review(submission_api):
+    client, sessions, users, _ = submission_api
+    draft = await create_draft(client, users)
+    async with sessions.begin() as db:
+        submission = await db.get(Submission, uuid.UUID(draft["id"]))
+        submission.status = SubmissionStatus.READY
+
+    payload = {
+        "submission_id": draft["id"],
+        "feedback": "Feedback",
+        "annotations": [],
+    }
+    response = await client.post(
+        "/api/v1/reviews", headers=authorization(users["other_trainer"]), json=payload
+    )
+    assert response.status_code == 404
+    response = await client.post(
+        "/api/v1/reviews", headers=authorization(users["client"]), json=payload
+    )
+    assert response.status_code == 403
+
+
+@pytest.mark.parametrize("linked", [True, False])
+async def test_private_playback_authorization(submission_api, linked):
+    client, sessions, users, storage = submission_api
+    draft = await create_draft(client, users) if linked else None
+    response = await client.post(
+        "/api/v1/media/request-upload",
+        headers=authorization(users["client"]),
+        json=upload_payload(draft["id"] if draft else None),
+    )
+    assert response.status_code == 201
+    asset_id = uuid.UUID(response.json()["asset_id"])
+    prefix = f"derived/{users['client'].id}/{asset_id}"
+    async with sessions.begin() as db:
+        await media_service.mark_uploaded(
+            db, storage_key=response.json()["storage_key"], size_bytes=1024
+        )
+        await media_service.mark_ready(
+            db,
+            asset_id=asset_id,
+            playback_key=f"{prefix}/hls/index.m3u8",
+            thumbnail_key=f"{prefix}/thumb.jpg",
+            duration_seconds=20,
+        )
+    storage.create_presigned_get.return_value = "https://storage.example/signed"
+    for name in ("client", "trainer", "admin", "other_client", "other_trainer", "inactive"):
+        storage.reset_mock()
+        allowed = name in ("client", "admin") or (name == "trainer" and linked)
+        response = await client.get(
+            f"/api/v1/media/{asset_id}/play", headers=authorization(users[name])
+        )
+        expected = 403 if name == "inactive" else 200 if allowed else 404
+        assert response.status_code == expected, response.text
+        if not allowed:
+            storage.create_presigned_get.assert_not_awaited()
+            continue
+        ticket = response.json()
+        storage.create_presigned_get.assert_any_await(f"{prefix}/hls/index.m3u8", 300)
+        storage.create_presigned_get.assert_any_await(f"{prefix}/thumb.jpg", 300)
+        segment_url = ticket["segment_url_template"].replace("{segment}", "seg_000.ts")
+        response = await client.get(segment_url, follow_redirects=False)
+        assert response.status_code == 307
+        assert response.headers["location"] == "https://storage.example/signed"
+        assert response.content == b""
+        if name == "trainer":
+            async with sessions.begin() as db:
+                submission = await db.get(Submission, uuid.UUID(draft["id"]))
+                submission.trainer_id = users["other_trainer"].id
+            response = await client.get(segment_url, follow_redirects=False)
+            assert response.status_code == 404
+            async with sessions.begin() as db:
+                submission = await db.get(Submission, uuid.UUID(draft["id"]))
+                submission.trainer_id = users["trainer"].id

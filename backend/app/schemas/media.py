@@ -9,7 +9,8 @@ from app.models.media_asset import MediaAssetStatus
 class UploadRequest(BaseModel):
     filename: str = Field(min_length=1, max_length=512)
     mime_type: str = Field(min_length=1, max_length=255)
-    size_bytes: int | None = Field(default=None, ge=1)
+    size_bytes: int = Field(ge=1)
+    submission_id: uuid.UUID | None = None
 
 
 class UploadTicket(BaseModel):
@@ -32,3 +33,11 @@ class MediaAssetRead(BaseModel):
     original_filename: str | None = None
     size_bytes: int | None = None
     created_at: datetime
+
+
+class PlaybackTicket(BaseModel):
+    asset_id: uuid.UUID
+    playlist_url: str
+    thumbnail_url: str | None
+    segment_url_template: str
+    expires_in: int

@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import computed_field
+from pydantic import Field, computed_field
 from pydantic_core import MultiHostUrl
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -25,7 +25,8 @@ class Settings(BaseSettings):
     DB_ECHO: bool = False
 
     # JWT / auth
-    JWT_SECRET_KEY: str = "dev-insecure-change-me-please-use-a-32byte-min-secret"
+    # No default: an empty or public signing key lets anyone mint ADMIN tokens.
+    JWT_SECRET_KEY: str = Field(min_length=32)
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     API_V1_PREFIX: str = "/api/v1"
@@ -41,6 +42,20 @@ class Settings(BaseSettings):
     RABBITMQ_VHOST: str = "/"
     MEDIA_EVENTS_EXCHANGE: str = "media.events"
     DEAD_LETTER_EXCHANGE: str = "dlx.events"
+    MEDIA_STATUS_QUEUE: str = "media.status.q"
+    DEAD_LETTER_QUEUE: str = "dlx.media.q"
+    MEDIA_STATUS_PREFETCH_COUNT: int = 32
+
+    # Redis (cache + realtime pub/sub)
+    REDIS_HOST: str = "localhost"
+    REDIS_PORT: int = 6379
+    REDIS_PASSWORD: str = "acp_redis_password"
+    REDIS_DB: int = 0
+
+    # Realtime (SSE)
+    REALTIME_TICKET_TTL_SECONDS: int = 60
+    REALTIME_HEARTBEAT_SECONDS: int = 25
+    REALTIME_MAX_CONNECTIONS_PER_USER: int = 5
 
     # Object Storage (S3-compatible: MinIO local / S3 / R2 prod)
     S3_ENDPOINT_URL: str = "http://localhost:9000"
@@ -54,10 +69,12 @@ class Settings(BaseSettings):
     # Presigned upload constraints
     PRESIGNED_UPLOAD_EXPIRE_SECONDS: int = 900
     MAX_UPLOAD_BYTES: int = 100 * 1024 * 1024
+    # Total bytes a user may hold across non-failed assets (live reservations included).
+    USER_STORAGE_QUOTA_BYTES: int = 1024 * 1024 * 1024
     ALLOWED_UPLOAD_MIME_PREFIXES: list[str] = ["video/"]
 
     # Storage webhook shared-secret (MinIO bucket notification -> FastAPI)
-    STORAGE_WEBHOOK_TOKEN: str = "dev-insecure-webhook-token-change-me"
+    STORAGE_WEBHOOK_TOKEN: str = Field(min_length=32)
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -81,6 +98,13 @@ class Settings(BaseSettings):
             f"amqp://{self.RABBITMQ_DEFAULT_USER}:{self.RABBITMQ_DEFAULT_PASS}"
             f"@{self.RABBITMQ_HOST}:{self.RABBITMQ_PORT}/{vhost}"
         )
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def REDIS_URL(self) -> str:
+        """Connection URL for redis.asyncio."""
+        auth = f":{self.REDIS_PASSWORD}@" if self.REDIS_PASSWORD else ""
+        return f"redis://{auth}{self.REDIS_HOST}:{self.REDIS_PORT}/{self.REDIS_DB}"
 
 
 @lru_cache
