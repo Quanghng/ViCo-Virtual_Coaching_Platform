@@ -1,0 +1,34 @@
+# Backend Tests
+
+Run from `backend/` using the backend virtual environment. Install `pytest` and
+`ruff` alongside `requirements.txt` if they are not already available.
+
+```powershell
+python -m pytest tests -q
+ruff check .
+```
+
+## Submission PostgreSQL Tests
+
+The submission integration tests use real PostgreSQL, JWT authentication, and
+the application routers/services. Storage signing is mocked; RabbitMQ, Redis,
+FFmpeg, and browser uploads are not exercised.
+
+Create a disposable database using the same PostgreSQL credentials configured
+for the backend. Its name must start with `acp_test_` and must differ from
+`POSTGRES_DB`. Never point these tests at development or production data.
+
+```powershell
+$env:VICO_TEST_DATABASE = "acp_test_submissions"
+python -m pytest tests/integration/test_submissions.py -q
+```
+
+The tests apply migrations, downgrade to `c7e91d4b02af`, upgrade again, and clear
+application tables in that test database before every case. They skip when
+`VICO_TEST_DATABASE` is unset. Connection settings otherwise come from the normal
+backend environment; override `POSTGRES_HOST`/`POSTGRES_PORT` for the test process
+if Docker is reachable through a different endpoint. When running inside the
+Compose network, use host `postgres` and port `5432`.
+
+Drop the disposable database after verification. Development schema upgrades are
+separate from the test migration checks.
