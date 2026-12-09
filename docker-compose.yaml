@@ -52,7 +52,7 @@ services:
       # ObjectCreated notifications -> FastAPI webhook (token sent as `Authorization: Bearer`).
       MINIO_NOTIFY_WEBHOOK_ENABLE_vico: "on"
       MINIO_NOTIFY_WEBHOOK_ENDPOINT_vico: ${STORAGE_WEBHOOK_ENDPOINT:-http://host.docker.internal:8000/api/v1/webhooks/storage}
-      MINIO_NOTIFY_WEBHOOK_AUTH_TOKEN_vico: ${STORAGE_WEBHOOK_TOKEN:-dev-insecure-webhook-token-change-me}
+      MINIO_NOTIFY_WEBHOOK_AUTH_TOKEN_vico: ${STORAGE_WEBHOOK_TOKEN:?set STORAGE_WEBHOOK_TOKEN in .env}
       # Durable spool so events survive the API being down during development.
       MINIO_NOTIFY_WEBHOOK_QUEUE_DIR_vico: /data/.notify-queue
       MINIO_NOTIFY_WEBHOOK_QUEUE_LIMIT_vico: "1000"
@@ -87,7 +87,7 @@ services:
       mc alias set local http://minio:9000 \"$$MINIO_ROOT_USER\" \"$$MINIO_ROOT_PASSWORD\" &&
       mc mb --ignore-existing local/\"$$S3_MEDIA_BUCKET\" &&
       mc anonymous set none local/\"$$S3_MEDIA_BUCKET\" &&
-      mc event add --ignore-existing local/\"$$S3_MEDIA_BUCKET\" arn:minio:sqs::vico:webhook --event put &&
+      mc event add --ignore-existing local/\"$$S3_MEDIA_BUCKET\" arn:minio:sqs::vico:webhook --event put --prefix media/ &&
       echo 'MinIO bucket + ObjectCreated notification configured'
       "
     restart: "no"
@@ -113,6 +113,44 @@ services:
       timeout: 10s
       retries: 5
       start_period: 30s
+    networks:
+      - acp_network
+
+  worker:
+    build:
+      context: ./worker
+    restart: unless-stopped
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      # In-network hostnames; the worker never uses the browser-facing endpoint.
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-acp_rabbit_user}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:-acp_rabbit_password}
+      MEDIA_EVENTS_EXCHANGE: ${MEDIA_EVENTS_EXCHANGE:-media.events}
+      DEAD_LETTER_EXCHANGE: ${DEAD_LETTER_EXCHANGE:-dlx.events}
+      MEDIA_TRANSCODE_QUEUE: ${MEDIA_TRANSCODE_QUEUE:-media.transcode.q}
+      DEAD_LETTER_QUEUE: ${DEAD_LETTER_QUEUE:-dlx.media.q}
+      S3_ENDPOINT_URL: http://minio:9000
+      S3_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-acp_minio_admin}
+      S3_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-acp_minio_password}
+      S3_MEDIA_BUCKET: ${S3_MEDIA_BUCKET:-acp-media}
+      S3_USE_PATH_STYLE: "true"
+      WORKER_PREFETCH_COUNT: ${WORKER_PREFETCH_COUNT:-1}
+      WORKER_MAX_ATTEMPTS: ${WORKER_MAX_ATTEMPTS:-3}
+      WORKER_FFMPEG_TIMEOUT_SECONDS: ${WORKER_FFMPEG_TIMEOUT_SECONDS:-300}
+      MAX_MEDIA_DURATION_SECONDS: ${MAX_MEDIA_DURATION_SECONDS:-60}
+    stop_grace_period: 330s
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2g
     networks:
       - acp_network
 
