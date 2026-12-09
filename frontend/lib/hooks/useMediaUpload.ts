@@ -2,7 +2,7 @@
 
 import { useCallback, useRef, useState } from "react";
 
-import { useMutation, type UseMutationResult } from "@tanstack/react-query";
+import { useMutation, useQueryClient, type UseMutationResult } from "@tanstack/react-query";
 import axios from "axios";
 
 import { apiClient } from "@/lib/api/client";
@@ -32,13 +32,14 @@ export interface UseMediaUploadResult {
   isUploading: boolean;
 }
 
-async function requestTicket(file: File): Promise<UploadTicket> {
+async function requestTicket(file: File, submissionId?: string): Promise<UploadTicket> {
   const { data } = await apiClient.post<UploadTicket>(
     "/api/v1/media/request-upload",
     {
       filename: file.name,
       mime_type: file.type,
       size_bytes: file.size,
+      ...(submissionId ? { submission_id: submissionId } : {}),
     },
   );
   return data;
@@ -48,7 +49,8 @@ async function requestTicket(file: File): Promise<UploadTicket> {
  * Direct-to-storage upload: request a presigned URL, then PUT the bytes
  * straight to object storage. Media never transits the FastAPI API.
  */
-export function useMediaUpload(): UseMediaUploadResult {
+export function useMediaUpload(submissionId?: string): UseMediaUploadResult {
+  const queryClient = useQueryClient();
   const [phase, setPhase] = useState<UploadPhase>("idle");
   const [progress, setProgress] = useState(0);
   const [assetId, setAssetId] = useState<string | null>(null);
@@ -59,7 +61,7 @@ export function useMediaUpload(): UseMediaUploadResult {
       setPhase("requesting");
       setProgress(0);
 
-      const ticket = await requestTicket(file);
+      const ticket = await requestTicket(file, submissionId);
       setAssetId(ticket.asset_id);
       setPhase("uploading");
 
@@ -80,12 +82,17 @@ export function useMediaUpload(): UseMediaUploadResult {
       });
 
       // Storage now fires an ObjectCreated webhook; the backend flips the asset
-      // to UPLOADED. Transcoding status arrives over WebSockets in Iteration 3.
+      // to UPLOADED. Processing status arrives over the SSE stream.
       setPhase("uploaded");
       setProgress(100);
       return { assetId: ticket.asset_id, storageKey: ticket.storage_key };
     },
     onError: () => setPhase("error"),
+    onSettled: () => {
+      if (submissionId) {
+        void queryClient.invalidateQueries({ queryKey: ["submissions"] });
+      }
+    },
   });
 
   const cancel = useCallback(() => {
