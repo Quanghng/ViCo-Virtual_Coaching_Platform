@@ -11,6 +11,7 @@ from app.db.base import Base, TimestampMixin
 
 if TYPE_CHECKING:
     from app.models.client_profile import ClientProfile
+    from app.models.submission import Submission
     from app.models.trainer_profile import TrainerProfile
 
 
@@ -42,6 +43,13 @@ class User(Base, TimestampMixin):
         nullable=False,
     )
     is_active: Mapped[bool] = mapped_column(default=True, nullable=False)
+
+    client_submissions: Mapped[list["Submission"]] = relationship(
+        back_populates="client", foreign_keys="Submission.client_id", passive_deletes="all"
+    )
+    trainer_submissions: Mapped[list["Submission"]] = relationship(
+        back_populates="trainer", foreign_keys="Submission.trainer_id", passive_deletes="all"
+    )
 
     trainer_profile: Mapped["TrainerProfile | None"] = relationship(
         back_populates="user",

@@ -1,4 +1,5 @@
 import uuid
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
@@ -20,7 +21,7 @@ class UserCreate(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=72)
     full_name: str | None = None
-    role: UserRole = UserRole.CLIENT
+    role: Literal[UserRole.CLIENT, UserRole.TRAINER] = UserRole.CLIENT
 
 
 class UserRead(BaseModel):

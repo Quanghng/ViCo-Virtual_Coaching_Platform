@@ -22,7 +22,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 )
 async def register(
     payload: UserCreate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> User:
     """Register a new user account."""
     existing = await db.scalar(select(User).where(User.email == payload.email))
@@ -47,7 +47,7 @@ async def register(
 @router.post("/login", response_model=Token)
 async def login(
     form_data: OAuth2PasswordRequestForm = Depends(),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Token:
     """Authenticate with email + password and return a JWT access token."""
     user = await db.scalar(select(User).where(User.email == form_data.username))
