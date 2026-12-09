@@ -241,11 +241,11 @@ The upload lifecycle is:
 7. FastAPI validates the webhook signature.
 8. FastAPI changes the asset status to `UPLOADED`.
 9. FastAPI publishes a `media.uploaded` event to RabbitMQ.
-10. A media worker consumes the event.
+10. A media worker consumes the event and publishes `media.processing`.
 11. The worker downloads the media from Object Storage.
-12. FFmpeg performs transcoding and thumbnail generation.
+12. FFmpeg probes duration, enforces the 60-second limit, and performs transcoding and thumbnail generation.
 13. The worker uploads the generated media back to Object Storage.
-14. The worker publishes `media.transcoded`.
+14. The worker publishes `media.transcoded`, or `media.failed` plus a dead-letter rejection.
 15. FastAPI updates the database.
 16. Redis distributes the status update to connected clients.
 17. Next.js receives the real-time update.
@@ -345,6 +345,28 @@ REVIEWED
 
 A `FAILED` state is available for unsuccessful processing.
 
+### Initial Submission API
+
+* `POST /api/v1/submissions` accepts `trainer_id` and `title`. Only a client can
+  create a submission; its client identity comes from authentication. The assigned
+  trainer must be active and have the `TRAINER` role.
+* Creation inserts a `DRAFT` submission and a dedicated conversation record in
+  one transaction. The conversation is a persistence foundation, not a chat API.
+* `GET /api/v1/submissions` supports `status`, `limit` (1-100, default 20), and
+  `offset`. Clients see their own submissions, trainers see assigned submissions,
+  and administrators can see all submissions.
+* `GET /api/v1/submissions/{id}` returns submission metadata and its source asset
+  metadata. Inaccessible and unknown submissions both return `404`.
+* `POST /api/v1/media/request-upload` accepts an optional `submission_id`. Only
+  that submission's client can attach an upload. A conditional update reserves
+  the draft and moves it to `PENDING`; duplicate requests return `409`.
+* This initial version allows one source asset per submission and one conversation
+  per submission. Existing standalone uploads remain supported with a null
+  `submission_id`; existing media is not automatically reassigned.
+* Media transitions update the linked submission in the same database transaction.
+  Late events cannot overwrite terminal submission states. `REVIEWED` is reserved
+  for the future review workflow; no public endpoint accepts arbitrary state changes.
+
 ---
 
 ## 6.5 MediaAsset
@@ -358,8 +380,17 @@ Important fields include:
 * `mime_type`
 * `playback_key`
 * `thumbnail_key`
+* `duration_seconds`
+* `failure_reason`
+* `failure_detail`
+* `processed_at`
 
 `storage_key` must be unique.
+
+Storage keys are partitioned by role:
+
+* `media/{owner_id}/{asset_id}/source.<ext>` — client uploads; the only prefix that triggers the storage webhook.
+* `derived/{owner_id}/{asset_id}/...` — worker artifacts (HLS playlist, segments, thumbnail).
 
 A media asset belongs to a submission or review depending on its purpose.
 
@@ -830,6 +861,96 @@ PostgreSQL remains the source of truth for application state.
 
 The following roadmap describes the recommended implementation order.
 
+### Next Step
+
+Typed chat on the existing per-submission `Conversation` (Iteration 4):
+
+1. `Message` model + Alembic migration: `conversation_id`, `sender_id` (nullable
+   for `SYSTEM`), `type` (`TEXT | SYSTEM | MEDIA_SUBMISSION | REVIEW`), nullable
+   `content`, optional `media_asset_id` / `review_id`; index
+   `(conversation_id, created_at)`.
+2. `GET/POST /api/v1/conversations/{id}/messages`: participants (client,
+   assigned trainer) and admins only, with 404 for everyone else. Clients may post
+   only `TEXT`; the server writes `SYSTEM`, `MEDIA_SUBMISSION` and `REVIEW` messages
+   when media becomes ready and when a review is created.
+3. Publish a `message_created` realtime event over the existing Redis/SSE channel.
+4. Frontend: discriminated-union `Message` type, `MessageRenderer`, and a chat
+   panel on submission detail.
+
+After chat: trainer/client/admin authorization-boundary tests and storage-privacy
+verification (the remaining Iteration 4 items).
+
+### Current Status (2026-12-09)
+
+The foundation and the initial Submission backend are implemented, including
+per-user upload quota enforcement. Iteration 2 still needs webhook signature
+verification (blocked on MinIO) and automated end-to-end upload verification, while most of Iteration 3 has been implemented ahead of it. The current
+UI supports submission creation, linked uploads, role-scoped lists, and persisted
+detail/status recovery alongside standalone uploads. Iteration 4 has an authorized
+playback API with signed playlist/thumbnail URLs and ticket-gated segment redirects,
+plus a registration security fix, a submission-detail HLS.js player, and the
+backend/frontend review and timestamped annotation workflow. Chat remains
+outstanding.
+Iteration 5 remains outstanding.
+
+Checked implementation items below mean the code exists, not that the complete
+deployed flow has passed integration testing. Source inspection confirms the
+direct-to-storage boundary. The registration API regression suite has eight
+passing cases with a mocked database; broader authorization, media integration,
+and infrastructure verification remain outstanding.
+
+Implementation evidence: `backend/app/models/`, `backend/alembic/versions/`,
+`backend/app/core/storage.py`, `backend/app/services/media_service.py`,
+`backend/app/api/v1/routers/webhooks.py`, `worker/app/`,
+`backend/app/consumers/media_status.py`, `backend/app/core/realtime.py`,
+`frontend/lib/hooks/`, and `frontend/app/upload/_components/MediaUploader.tsx`.
+
+Submission persistence, participant-authorized APIs, optional upload linkage, and
+transactional media/submission state synchronization are implemented. PostgreSQL
+integration tests live in `backend/tests/integration/test_submissions.py` and require
+an explicitly selected disposable `acp_test_*` database. They cover authorization,
+concurrent upload reservation, rollback, lifecycle guards, and migration roundtrips.
+
+The Next.js submission UI uses the existing REST contracts and accepts a known
+active trainer UUID; trainer discovery is not implemented. Queries are scoped by
+user ID and refreshed on mount, focus, reconnection, SSE connection, and media
+events. Lists poll every five seconds; detail polling stops at terminal states.
+Transient failures retain polling; authorization/not-found errors stop it.
+Owner-only draft upload controls preserve the one-source reservation contract.
+There is no upload retry/reset API for a reserved submission.
+
+Frontend unit/component tests are in `frontend/tests/`; desktop/mobile browser
+tests are in `frontend/e2e/`. Browser tests mock API and storage responses and are
+not verification of the full media-processing infrastructure.
+
+The end-to-end submission workflow was manually verified in local development
+against the real stack (Docker Compose PostgreSQL, MinIO, RabbitMQ, Redis, and the
+worker container): client draft creation, a linked direct-to-MinIO upload, the
+storage webhook, worker transcoding, and persisted status recovery in the Next.js
+UI all completed successfully. This is manual confirmation, not an automated
+integration test; no test now exercises the full storage/broker/worker pipeline.
+
+The backend now implements `GET /api/v1/media/{asset_id}/play` for active owners,
+assigned trainers, and administrators. It returns five-minute signed playlist and
+thumbnail URLs plus a `segment_url_template` carrying an asset-scoped playback
+ticket. Segment requests recheck authorization and redirect to storage with a TTL
+bounded by that ticket. Only managed artifact paths are signed; neither manifests
+nor media bytes pass through FastAPI. See README's Secure playback section for
+the client contract and credential-handling requirements.
+
+The frontend now renders an HLS.js player for ready source assets in submission
+details. `useMediaPlayback` keeps access URLs in memory, rewrites managed fragment
+requests through the current segment template, and renews tickets before expiry
+without recreating the player. Fragment requests and visibility/network recovery
+also check ticket freshness. Access failures stop playback; unsupported browsers
+do not fall back to native HLS, which cannot consume this segment contract.
+
+Frontend tests cover ticket renewal, stale responses, cleanup, access errors and
+ready-only rendering. Desktop/mobile browser tests decode synthetic HLS media from
+a local HTTP fixture server through mocked API redirects and verify seeking,
+renewal and credential separation. Live browser/MinIO playback, deployed CORS and
+authorization verification remain outstanding.
+
 ## Iteration 1 — Foundation
 
 * [x] Set up PostgreSQL, Redis, RabbitMQ, and MinIO in Docker Compose.
@@ -841,7 +962,7 @@ The following roadmap describes the recommended implementation order.
 * [x] Implement `get_current_user`.
 * [x] Implement reusable role-checking dependencies.
 * [x] Build initial Next.js profile pages.
-* [x] Verify server-side role-based authorization.
+* [x] Verify server-side role-based authorization in code; comprehensive role-boundary tests remain outstanding.
 
 No media processing is introduced during this iteration.
 
@@ -849,44 +970,63 @@ No media processing is introduced during this iteration.
 
 ## Iteration 2 — Storage & Upload Lifecycle
 
-* [ ] Configure S3-compatible storage.
-* [ ] Implement `Submission`.
-* [ ] Implement `MediaAsset`.
-* [ ] Implement presigned upload URL generation.
-* [ ] Implement storage webhook handling.
-* [ ] Verify webhook signatures.
-* [ ] Implement upload status transitions.
-* [ ] Implement `useMediaUpload()`.
-* [ ] Implement upload progress UI.
-* [ ] Verify that media bytes never pass through FastAPI.
+* [x] Configure S3-compatible storage.
+* [x] Implement `Submission` (backend persistence, create/list/detail APIs, media-driven lifecycle, and guarded review transition).
+* [x] Implement `MediaAsset` (submission relationship implemented; review relationship remains outstanding).
+* [x] Implement presigned upload URL generation.
+* [x] Implement storage webhook handling.
+* [x] Implement MinIO webhook shared-token authentication.
+* [ ] Verify webhook signatures (blocked: MinIO notifications carry only the shared token; revisit with the production storage provider in Iteration 5).
+* [x] Enforce per-user upload quota (`USER_STORAGE_QUOTA_BYTES`; PostgreSQL integration test covers concurrency and expiry).
+* [x] Implement upload status transitions.
+* [x] Implement `useMediaUpload()`.
+* [x] Implement upload progress UI.
+* [x] Verify that media bytes never pass through FastAPI (source inspection and manual end-to-end verification; automated integration coverage outstanding).
+
+The webhook currently compares a shared bearer/header token using
+`hmac.compare_digest`; it does not verify a cryptographic payload signature.
+
+Upload quota: `request-upload` returns `413` when the user's non-failed assets plus
+the new file would exceed `USER_STORAGE_QUOTA_BYTES` (default 1 GiB). PENDING
+assets count only while their presigned URL is still valid. The check locks the
+user row, so concurrent requests cannot both pass it.
 
 ---
 
 ## Iteration 3 — Media Processing & Real-Time Updates
 
-* [ ] Implement RabbitMQ integration with `aio-pika`.
-* [ ] Publish `media.uploaded`.
-* [ ] Create the standalone media worker.
-* [ ] Integrate FFmpeg.
-* [ ] Implement transcoding.
-* [ ] Implement thumbnail generation.
-* [ ] Publish `media.transcoded`.
-* [ ] Implement media failure handling.
-* [ ] Implement Redis Pub/Sub.
-* [ ] Implement WebSocket or SSE updates.
-* [ ] Connect submission status updates to the Next.js UI.
+* [x] Implement RabbitMQ integration with `aio-pika`.
+* [x] Publish `media.uploaded`.
+* [x] Create the standalone media worker.
+* [x] Integrate FFmpeg.
+* [x] Implement transcoding.
+* [x] Implement thumbnail generation.
+* [x] Publish `media.transcoded`.
+* [x] Implement media failure handling.
+* [x] Implement Redis Pub/Sub.
+* [x] Implement WebSocket or SSE updates.
+* [x] Connect submission status updates to the Next.js UI through persisted reads, polling, and media-event invalidation.
+
+Media-asset status updates are connected to the upload UI via SSE. Submission
+state is shown through its GET API with polling and refetch on SSE connection or
+media events; submission-specific SSE events are not implemented. There is still no standalone
+media-status GET endpoint. The end-to-end flow was manually verified in local
+development (see the Current Status section); automated integration tests still need
+to cover processing, retry, and realtime behavior beyond the PostgreSQL-backed
+submission service/API tests.
 
 ---
 
 ## Iteration 4 — Reviews, Chat & Security Hardening
 
-* [ ] Implement `Review`.
-* [ ] Implement `ReviewAnnotation`.
-* [ ] Implement timestamped video annotations.
+* [x] Implement `Review`.
+* [x] Implement `ReviewAnnotation`.
+* [x] Implement timestamped video annotations.
 * [ ] Implement typed chat messages.
 * [ ] Implement `MessageRenderer`.
-* [ ] Implement secure media playback.
-* [ ] Implement signed GET URLs.
+* [x] Implement secure media playback (backend contract and submission player implemented; live MinIO verification outstanding).
+* [x] Connect signed GET URL generation to an authorized playback API, including segment access.
+* [x] Block public `ADMIN` registration and add API regression tests (`backend/tests/api/test_auth_registration_api.py`).
 * [ ] Verify object storage remains private.
 * [ ] Verify authorization for every protected media asset.
 * [ ] Test trainer/client/admin authorization boundaries.

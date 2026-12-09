@@ -148,6 +148,7 @@ This launches four services on a shared internal network with health checks and 
 | Redis 7 | `acp_redis` | `6379:6379` | Cache + Pub/Sub |
 | MinIO | `acp_minio` | `9000:9000` (API), `9001:9001` (Console) | S3-compatible storage |
 | RabbitMQ 3 | `acp_rabbitmq` | `5672:5672` (AMQP), `15672:15672` (Management UI) | Message broker |
+| Media worker | `worker` | — | FFmpeg transcoding consumer |
 
 - MinIO console: http://localhost:9001
 - RabbitMQ management: http://localhost:15672
@@ -230,10 +231,15 @@ npm run dev
 
 ### 5. Media Worker (isolated FFmpeg consumer)
 
+The worker runs as its own container and needs no local setup:
+
 ```bash
-cd worker
-# follow the worker README for its virtualenv + FFmpeg requirements
+docker compose up -d --build worker
+docker compose up -d --scale worker=3   # horizontal scaling
 ```
+
+It consumes `media.transcode.q` with `prefetch_count=1`, reads and writes object
+storage directly, and holds no database or JWT credentials.
 
 ### Verification
 
@@ -259,6 +265,7 @@ All endpoints are versioned under `/api/v1`:
 /api/v1/trainers        # coach discovery & profiles
 /api/v1/submissions     # client movement submissions
 /api/v1/media           # presigned upload/playback URLs
+/api/v1/realtime        # SSE stream + single-use stream tickets
 /api/v1/reviews         # trainer feedback & annotations
 /api/v1/conversations   # chat threads
 /api/v1/webhooks        # storage ObjectCreated callbacks
@@ -270,20 +277,79 @@ All endpoints are versioned under `/api/v1`:
 2. **Upload** — The browser uploads the short clip **directly to MinIO/S3** via Axios, bypassing the backend.
 3. **Webhook** — Storage emits an `ObjectCreated` webhook to FastAPI, which verifies its signature.
 4. **Queue** — FastAPI publishes `media.uploaded` to the `media.events` topic exchange.
-5. **Process & validate** — The isolated FFmpeg worker consumes the event, downloads the source, and probes the duration. If it exceeds the 1-minute limit the job is rejected (routed to `dlx.events`); otherwise it transcodes to HLS (`.m3u8`/`.ts`), generates a thumbnail, uploads artifacts back to storage, and publishes `media.transcoded`.
-6. **Real-time sync** — FastAPI consumes the transcode event, updates PostgreSQL, publishes to Redis Pub/Sub, and broadcasts a WebSocket message so the Next.js UI updates instantly.
+5. **Process & validate** — The isolated FFmpeg worker consumes the event, publishes `media.processing`, downloads the source, and probes the duration. If it exceeds the 1-minute limit the job is rejected (routed to `dlx.events`) and `media.failed` is published; otherwise it transcodes to HLS (`.m3u8`/`.ts`), generates a thumbnail, uploads artifacts under the `derived/` prefix, and publishes `media.transcoded`.
+6. **Real-time sync** — FastAPI consumes the status event, updates PostgreSQL, publishes to Redis Pub/Sub, and pushes an SSE `media_updated` event so the Next.js UI updates instantly.
 
 ### RabbitMQ topology
 
 | Exchange | Type | Purpose | Example routing keys |
 | --- | --- | --- | --- |
-| `media.events` | topic (durable) | Media lifecycle | `media.uploaded`, `media.transcoded`, `media.failed` |
+| `media.events` | topic (durable) | Media lifecycle | `media.uploaded`, `media.processing`, `media.transcoded`, `media.failed` |
 | `notify.events` | topic (durable) | User notifications | `notification.email`, `notification.push` |
-| `dlx.events` | topic (durable) | Dead-letter for failed/rejected jobs | — |
+| `dlx.events` | topic (durable) | Dead-letter for failed/rejected jobs | `media.rejected`, `media.status.dead` |
 
-Media workers use `prefetch_count = 1` so a single worker never accepts multiple expensive FFmpeg jobs at once. Horizontal scaling is achieved by running additional worker containers.
+| Queue | Bound to | Consumer |
+| --- | --- | --- |
+| `media.transcode.q` | `media.events` ← `media.uploaded` | Media worker (`prefetch_count=1`) |
+| `media.status.q` | `media.events` ← `media.processing`, `media.transcoded`, `media.failed` | FastAPI (competing consumers) |
+| `dlx.media.q` | `dlx.events` ← `media.#` | none (parking lot for inspection) |
+
+Media workers use `prefetch_count = 1` so a single worker never accepts multiple expensive FFmpeg jobs at once. Failed jobs are rejected without requeue so a poison message can never hot-loop the fleet. Horizontal scaling is achieved by running additional worker containers.
 
 ### Submission lifecycle
+
+The initial backend submission workflow is available:
+
+1. As a client, `POST /api/v1/submissions` with `trainer_id` and `title` to create a
+    draft assigned to an active trainer. A dedicated conversation record is created
+    with it; chat is not implemented yet.
+2. Include the returned submission ID as `submission_id` in
+    `POST /api/v1/media/request-upload`. The owner's draft is atomically reserved for
+    one source upload; repeat requests return `409`. Omitting the ID preserves the
+    existing standalone upload flow.
+3. Upload directly to storage as before. Backend media transitions update the
+    linked submission in the same PostgreSQL transaction.
+4. Read `GET /api/v1/submissions/{id}` or list via `GET /api/v1/submissions`, with
+    optional `status`, `limit`, and `offset`. Only the client, assigned trainer,
+    or an administrator can read a submission. No playback URLs are returned.
+
+Apply migration `d8b42e17a901` with `alembic upgrade head` before using this API.
+The Next.js homepage opens `/submissions`. Sign in at `/profile`; clients can
+create a draft using a known active trainer UUID and title, then upload its clip
+from the detail page. Lists are scoped by the backend to the client, assigned
+trainer, or administrator and support status filters and pagination. `/upload`
+continues to support standalone uploads.
+
+Submission reads refresh on page load, focus, network reconnection, SSE stream
+connection, and `media_updated` events. Lists poll every five seconds; details
+poll until `READY`, `FAILED`, or `REVIEWED`. Transient request failures continue
+polling, while access errors stop it. This also updates trainer views without
+requiring owner-targeted media events. No new SSE event contract was introduced.
+
+Trainer discovery and submission-specific SSE events remain future work. Reviews
+and timestamped annotations are available through the backend review API; the
+frontend review workflow is not implemented yet. Upload reservation is one-shot:
+cancellation or failure after a ticket is issued can leave a submission `PENDING`.
+There is no retry/reset API, so the UI does not offer another upload for that
+submission. Persisted asset metadata does not yet include detailed failure reasons.
+
+Frontend verification (run from `frontend/`):
+
+```powershell
+npm test
+npm run lint
+npx tsc --noEmit
+npx playwright install chromium
+npm run dev
+# In another terminal, while the dev server is running:
+npm run test:e2e
+```
+
+Browser tests run desktop and mobile client/trainer scenarios against mocked API
+and storage responses. Playback tests decode a synthetic H.264 fixture served by a
+local HTTP server through mocked ticket redirects, including seeking and renewal;
+they do not verify live MinIO, RabbitMQ, Redis, or FFmpeg.
+Set `PLAYWRIGHT_BASE_URL` when using a server other than `http://localhost:3000`.
 
 ```text
 DRAFT → PENDING → UPLOADED → TRANSCODING → READY → REVIEWED
@@ -294,6 +360,37 @@ DRAFT → PENDING → UPLOADED → TRANSCODING → READY → REVIEWED
 ### Secure playback
 
 Buckets remain private. To play media, the client requests access, FastAPI authenticates and authorizes the user (owner, assigned trainer, or admin), then mints a **short-lived (5-minute) signed GET URL** — the API never proxies the media stream itself.
+
+`GET /api/v1/media/{asset_id}/play` requires a bearer access token and a `READY`
+asset. It returns `asset_id`, `playlist_url`, optional `thumbnail_url`,
+`segment_url_template`, and `expires_in` (300 seconds). Unrelated users and unknown
+assets return `404`; authorized requests for unready or invalid artifacts return
+`409`. Standalone assets are available only to their owner or an administrator.
+
+The frontend player must replace each relative `seg_*.ts` URI from the playlist
+with `segment_url_template`, substituting its filename for `{segment}`. These
+URLs carry a separate, asset-scoped playback ticket, not the login JWT. The segment
+endpoint rechecks the active user and current asset authorization, then returns a
+`307` redirect to a signed storage URL capped by the ticket's remaining lifetime.
+Only the worker's managed segment filenames can be signed. FastAPI does not fetch
+or rewrite playlists and never receives media bytes.
+
+A signed playlist URL alone is **not** sufficient for native HLS playback against
+the private bucket. Submission details now render an HLS.js player for `READY`
+assets. `useMediaPlayback` requests the contract and routes managed segment names
+through `segment_url_template`, without sending the login JWT on media requests.
+It renews access before expiry and rechecks freshness before fragment requests and
+after tab visibility/network recovery. Renewal preserves the player and position;
+access failures stop playback and expose a manual retry. Signed URLs stay in memory
+and are cleared on teardown. Browsers without HLS.js support show an unavailable
+state rather than using an incompatible native-HLS fallback.
+
+Storage must allow browser-origin GET requests via CORS; live MinIO playback
+verification remains outstanding. Playback responses use
+`Cache-Control: no-store`; signed URLs remain bearer credentials until expiry.
+Redact `ticket` query parameters from API/proxy access logs and analytics, and do
+not persist playback URLs. Already-issued storage URLs cannot be revoked by a
+later assignment/account change, but new segment redirects recheck access.
 
 ---
 
