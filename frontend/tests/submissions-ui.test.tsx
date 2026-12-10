@@ -16,6 +16,11 @@ vi.mock("@/lib/hooks/useReview", () => ({
   useCreateReview: () => ({ mutate: vi.fn(), isPending: false, isError: false }),
   reviewErrorMessage: () => "No review has been submitted yet.",
 }));
+vi.mock("@/lib/hooks/useMessages", () => ({
+  useMessages: () => ({ isPending: false, isError: false, data: [] }),
+  usePostMessage: () => ({ mutate: vi.fn(), isPending: false, isError: false }),
+  messageErrorMessage: () => "",
+}));
 vi.mock("@/lib/hooks/useSubmissions", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/hooks/useSubmissions")>(),
   useSubmissions: mocks.list, useSubmission: mocks.detail, useCreateSubmission: mocks.create,

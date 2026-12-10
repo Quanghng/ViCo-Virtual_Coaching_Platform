@@ -863,24 +863,12 @@ The following roadmap describes the recommended implementation order.
 
 ### Next Step
 
-Typed chat on the existing per-submission `Conversation` (Iteration 4):
+Remaining Iteration 4 items: trainer/client/admin authorization-boundary tests
+across all APIs (conversation messages already have participant/non-participant
+cases) and storage-privacy verification (private buckets, signed-URL expiry,
+no key leakage in responses or events).
 
-1. `Message` model + Alembic migration: `conversation_id`, `sender_id` (nullable
-   for `SYSTEM`), `type` (`TEXT | SYSTEM | MEDIA_SUBMISSION | REVIEW`), nullable
-   `content`, optional `media_asset_id` / `review_id`; index
-   `(conversation_id, created_at)`.
-2. `GET/POST /api/v1/conversations/{id}/messages`: participants (client,
-   assigned trainer) and admins only, with 404 for everyone else. Clients may post
-   only `TEXT`; the server writes `SYSTEM`, `MEDIA_SUBMISSION` and `REVIEW` messages
-   when media becomes ready and when a review is created.
-3. Publish a `message_created` realtime event over the existing Redis/SSE channel.
-4. Frontend: discriminated-union `Message` type, `MessageRenderer`, and a chat
-   panel on submission detail.
-
-After chat: trainer/client/admin authorization-boundary tests and storage-privacy
-verification (the remaining Iteration 4 items).
-
-### Current Status (2026-12-09)
+### Current Status (2026-12-10)
 
 The foundation and the initial Submission backend are implemented, including
 per-user upload quota enforcement. Iteration 2 still needs webhook signature
@@ -889,8 +877,13 @@ UI supports submission creation, linked uploads, role-scoped lists, and persiste
 detail/status recovery alongside standalone uploads. Iteration 4 has an authorized
 playback API with signed playlist/thumbnail URLs and ticket-gated segment redirects,
 plus a registration security fix, a submission-detail HLS.js player, and the
-backend/frontend review and timestamped annotation workflow. Chat remains
-outstanding.
+backend/frontend review and timestamped annotation workflow, and typed per-submission
+chat (`Message` model, `/conversations/{id}/messages`, server-written MEDIA_SUBMISSION,
+REVIEW and SYSTEM entries, `message_created` SSE event, chat panel). Chat has
+no pagination beyond the first 100 messages.
+For manual testing, the Account page (`/profile`) handles sign-up, sign-in, sign-out
+and shows the user ID, and an admin-only `GET /api/v1/users` backs the `/admin` user
+board. ADMIN accounts cannot be registered through the API; promote one in SQL.
 Iteration 5 remains outstanding.
 
 Checked implementation items below mean the code exists, not that the complete
@@ -1022,8 +1015,8 @@ submission service/API tests.
 * [x] Implement `Review`.
 * [x] Implement `ReviewAnnotation`.
 * [x] Implement timestamped video annotations.
-* [ ] Implement typed chat messages.
-* [ ] Implement `MessageRenderer`.
+* [x] Implement typed chat messages.
+* [x] Implement `MessageRenderer`.
 * [x] Implement secure media playback (backend contract and submission player implemented; live MinIO verification outstanding).
 * [x] Connect signed GET URL generation to an authorized playback API, including segment access.
 * [x] Block public `ADMIN` registration and add API regression tests (`backend/tests/api/test_auth_registration_api.py`).

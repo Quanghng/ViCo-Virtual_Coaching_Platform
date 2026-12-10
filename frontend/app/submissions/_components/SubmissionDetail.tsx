@@ -4,6 +4,7 @@ import Link from "next/link";
 import { RefreshCw } from "lucide-react";
 
 import { MediaUploader } from "@/app/upload/_components/MediaUploader";
+import { ChatPanel } from "@/app/submissions/_components/ChatPanel";
 import { MediaPlayer } from "@/app/submissions/_components/MediaPlayer";
 import { ReviewPanel } from "@/app/submissions/_components/ReviewPanel";
 import { useCurrentUser } from "@/lib/hooks/useCurrentUser";
@@ -52,6 +53,7 @@ export function SubmissionDetail({ submissionId }: { submissionId: string }) {
           )}
           {submission.status === "FAILED" && <p role="alert" className="mt-6 text-red-600">Processing failed. This submission cannot accept another upload.</p>}
           <ReviewPanel submissionId={submission.id} submissionStatus={submission.status} trainerId={submission.trainer_id} user={user.data} />
+          <ChatPanel conversationId={submission.conversation_id} userId={user.data.id} />
           {submission.client_id === userId && user.data.role === "CLIENT" && (
             <div className="mt-6">
               <MediaUploader key={submission.id} submissionId={submission.id} disabled={submission.status !== "DRAFT" || submission.media_asset !== null} />

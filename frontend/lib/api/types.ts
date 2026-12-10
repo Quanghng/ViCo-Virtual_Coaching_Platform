@@ -111,13 +111,30 @@ export interface MediaUpdatedData {
   failure_reason: MediaFailureReason | null;
 }
 
-/** Mirrors the backend `ClientEvent` Pydantic schema. */
-export interface ClientEvent {
-  type: "media_updated";
-  version: number;
-  occurred_at: string;
-  data: MediaUpdatedData;
+/** Mirrors the backend `MessageCreatedData` Pydantic schema (ids only). */
+export interface MessageCreatedData {
+  conversation_id: string;
+  message_id: string;
 }
+
+/** Mirrors the backend `ClientEvent` Pydantic schema. */
+export type ClientEvent =
+  | { type: "media_updated"; version: number; occurred_at: string; data: MediaUpdatedData }
+  | { type: "message_created"; version: number; occurred_at: string; data: MessageCreatedData };
+
+interface MessageBase {
+  id: string;
+  conversation_id: string;
+  sender_id: string | null;
+  created_at: string;
+}
+
+/** Mirrors the backend `MessageRead` schema, discriminated on `type`. */
+export type Message =
+  | (MessageBase & { type: "TEXT"; content: string; media_asset_id: null; review_id: null })
+  | (MessageBase & { type: "SYSTEM"; content: string | null; media_asset_id: null; review_id: null })
+  | (MessageBase & { type: "MEDIA_SUBMISSION"; content: null; media_asset_id: string | null; review_id: null })
+  | (MessageBase & { type: "REVIEW"; content: null; media_asset_id: null; review_id: string | null });
 
 /** Mirrors the backend `RealtimeTicket` Pydantic schema. */
 export interface RealtimeTicket {

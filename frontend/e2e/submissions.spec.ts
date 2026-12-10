@@ -41,6 +41,7 @@ test("client creates, uploads directly, and recovers persisted status on reload"
     }
     if (path === "/api/v1/submissions") return route.fulfill({ json: created ? [submission] : [] });
     if (path === `/api/v1/submissions/${submissionId}`) return route.fulfill({ json: submission });
+    if (path === "/api/v1/conversations/conversation/messages") return route.fulfill({ json: [] });
     if (path === "/api/v1/media/request-upload") {
       linkedId = route.request().postDataJSON().submission_id;
       submission.status = "PENDING";
@@ -85,12 +86,13 @@ test("client creates, uploads directly, and recovers persisted status on reload"
 });
 
 test("trainer sees assigned submissions without creation or upload controls", async ({ page }) => {
-  const submission = { id: submissionId, client_id: clientId, trainer_id: trainerId, title: "Squat technique", status: "READY", media_asset: null, created_at: "2026-09-08T12:00:00Z", updated_at: "2026-09-08T12:00:00Z" };
+  const submission = { id: submissionId, client_id: clientId, trainer_id: trainerId, conversation_id: "conversation", title: "Squat technique", status: "READY", media_asset: null, created_at: "2026-09-08T12:00:00Z", updated_at: "2026-09-08T12:00:00Z" };
   await page.route("**/api/v1/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/api/v1/users/me") return route.fulfill({ json: { id: trainerId, role: "TRAINER", email: "trainer@example.test", is_active: true } });
     if (path === "/api/v1/submissions") return route.fulfill({ json: [submission] });
     if (path === `/api/v1/submissions/${submissionId}`) return route.fulfill({ json: submission });
+    if (path === "/api/v1/conversations/conversation/messages") return route.fulfill({ json: [] });
     return route.fulfill({ status: 503, json: {} });
   });
   await page.goto("/submissions");
@@ -133,10 +135,12 @@ test("plays private HLS, seeks, and renews access without replacing the video", 
     if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" } });
     if (url.pathname === "/api/v1/users/me") return route.fulfill({ json: { id: trainerId, role: "TRAINER", email: "trainer@example.test", is_active: true } });
     if (url.pathname === `/api/v1/submissions/${submissionId}`) return route.fulfill({ json: {
-      id: submissionId, client_id: clientId, trainer_id: trainerId, title: "Playback test", status: "READY",
+      id: submissionId, client_id: clientId, trainer_id: trainerId, conversation_id: "conversation", title: "Playback test", status: "READY",
       created_at: "2026-09-08T12:00:00Z", updated_at: "2026-09-08T12:00:00Z",
       media_asset: { id: "asset", status: "READY", original_filename: "test-pattern.mp4", mime_type: "video/mp4", size_bytes: segment.length },
     } });
+    if (url.pathname === "/api/v1/conversations/conversation/messages") return route.fulfill({ json: [] });
+    if (url.pathname === `/api/v1/reviews/${submissionId}`) return route.fulfill({ status: 404, json: { detail: "Review not found" } });
     if (url.pathname === "/api/v1/media/asset/play") {
       expect(route.request().headers().authorization).toBe("Bearer test-login-token");
       tickets++;

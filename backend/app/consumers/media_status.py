@@ -22,7 +22,7 @@ from app.schemas.events import (
     media_status_event_adapter,
 )
 from app.schemas.realtime import media_updated_event
-from app.services import media_service
+from app.services import media_service, message_service
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +82,11 @@ class MediaStatusConsumer:
             try:
                 async with AsyncSessionLocal() as db:
                     asset = await self._apply(db, event)
+                    chat_message = (
+                        await message_service.announce_media(db, asset)
+                        if asset is not None
+                        else None
+                    )
                     await db.commit()
             except (OperationalError, InterfaceError, OSError):
                 # Lost DB connection: retry later instead of dead-lettering a
@@ -102,6 +107,8 @@ class MediaStatusConsumer:
                 return
 
             await self._realtime.publish(asset.owner_id, media_updated_event(asset))
+            if chat_message is not None:
+                await message_service.notify(self._realtime, chat_message)
 
     async def _apply(
         self, db: AsyncSession, event: MediaStatusEvent

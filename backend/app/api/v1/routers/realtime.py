@@ -1,5 +1,6 @@
 """Server-Sent Events endpoint backed by Redis Pub/Sub."""
 
+import json
 import logging
 import uuid
 from collections import Counter
@@ -55,7 +56,8 @@ async def _event_stream(
                     yield ": heartbeat\n\n"
                     continue
                 payload = message["data"]
-                yield f"event: media_updated\ndata: {payload}\n\n"
+                event_type = json.loads(payload)["type"]
+                yield f"event: {event_type}\ndata: {payload}\n\n"
     finally:
         _connections[user_id] -= 1
         if _connections[user_id] <= 0:

@@ -14,7 +14,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.api.deps import get_storage
+from app.api.deps import get_realtime, get_storage
 from app.api.v1.api import api_router
 from app.core.config import settings
 from app.core.security import create_access_token
@@ -31,7 +31,7 @@ from app.models import (
     UserRole,
 )
 from app.models.media_asset import MediaAssetStatus, MediaFailureReason
-from app.services import media_service, submission_service
+from app.services import media_service, message_service, submission_service
 
 pytestmark = pytest.mark.anyio
 
@@ -109,6 +109,7 @@ async def submission_api(database_url):
         app.include_router(api_router, prefix="/api/v1")
         app.dependency_overrides[get_db] = override_db
         app.dependency_overrides[get_storage] = lambda: storage
+        app.dependency_overrides[get_realtime] = lambda: AsyncMock()
         async with AsyncClient(
             transport=ASGITransport(app=app, raise_app_exceptions=False),
             base_url="http://test",
@@ -591,3 +592,63 @@ async def test_private_playback_authorization(submission_api, linked):
             async with sessions.begin() as db:
                 submission = await db.get(Submission, uuid.UUID(draft["id"]))
                 submission.trainer_id = users["trainer"].id
+
+
+async def test_conversation_messages_authorization_and_system_entries(submission_api):
+    client, sessions, users, _ = submission_api
+    draft = await create_draft(client, users)
+    path = f"/api/v1/conversations/{draft['conversation_id']}/messages"
+
+    for name in ("client", "trainer"):
+        response = await client.post(
+            path, headers=authorization(users[name]), json={"content": f" hi {name} "}
+        )
+        assert response.status_code == 201, response.text
+        assert response.json()["type"] == "TEXT"
+        assert response.json()["content"] == f"hi {name}"
+        assert response.json()["sender_id"] == str(users[name].id)
+
+    for name in ("other_client", "other_trainer"):
+        headers = authorization(users[name])
+        assert (await client.get(path, headers=headers)).status_code == 404
+        assert (
+            await client.post(path, headers=headers, json={"content": "x"})
+        ).status_code == 404
+
+    assert (
+        await client.post(path, headers=authorization(users["client"]), json={"content": " "})
+    ).status_code == 422
+
+    # READY media and the review each leave a server-written entry.
+    response = await client.post(
+        "/api/v1/media/request-upload",
+        headers=authorization(users["client"]),
+        json=upload_payload(draft["id"]),
+    )
+    asset_id = uuid.UUID(response.json()["asset_id"])
+    async with sessions.begin() as db:
+        await media_service.mark_uploaded(
+            db, storage_key=response.json()["storage_key"], size_bytes=1024
+        )
+        asset = await media_service.mark_ready(
+            db,
+            asset_id=asset_id,
+            playback_key="derived/ready/index.m3u8",
+            thumbnail_key="derived/ready/thumb.jpg",
+            duration_seconds=12,
+        )
+        assert await message_service.announce_media(db, asset) is not None
+    response = await client.post(
+        "/api/v1/reviews",
+        headers=authorization(users["trainer"]),
+        json={"submission_id": draft["id"], "feedback": "Good", "annotations": []},
+    )
+    assert response.status_code == 201
+
+    response = await client.get(path, headers=authorization(users["admin"]))
+    assert response.status_code == 200
+    messages = response.json()
+    assert [m["type"] for m in messages] == ["TEXT", "TEXT", "MEDIA_SUBMISSION", "REVIEW"]
+    assert messages[2]["media_asset_id"] == str(asset_id)
+    assert messages[3]["review_id"] is not None
+    assert messages[3]["sender_id"] == str(users["trainer"].id)

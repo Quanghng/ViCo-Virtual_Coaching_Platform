@@ -2,6 +2,7 @@ from app.db.base import Base
 from app.models.client_profile import ClientProfile
 from app.models.conversation import Conversation
 from app.models.media_asset import MediaAsset, MediaAssetStatus
+from app.models.message import Message, MessageType
 from app.models.review import Review, ReviewAnnotation
 from app.models.submission import Submission, SubmissionStatus
 from app.models.trainer_profile import TrainerProfile
@@ -13,6 +14,8 @@ __all__ = [
     "Conversation",
     "MediaAsset",
     "MediaAssetStatus",
+    "Message",
+    "MessageType",
     "Review",
     "ReviewAnnotation",
     "Submission",

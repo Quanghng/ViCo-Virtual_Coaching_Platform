@@ -78,6 +78,7 @@ export function useRealtimeEvents(enabled = true): { connected: boolean } {
           attempt = 0;
           setConnected(true);
           void queryClient.invalidateQueries({ queryKey: ["submissions"] });
+          void queryClient.invalidateQueries({ queryKey: ["messages"] });
         };
 
         source.addEventListener("media_updated", (event) => {
@@ -85,11 +86,16 @@ export function useRealtimeEvents(enabled = true): { connected: boolean } {
             const parsed = JSON.parse(
               (event as MessageEvent<string>).data,
             ) as ClientEvent;
-            applyMediaUpdate(queryClient, parsed.data);
+            applyMediaUpdate(queryClient, parsed.data as MediaUpdatedData);
             void queryClient.invalidateQueries({ queryKey: ["submissions"] });
           } catch {
             // Ignore unparsable frames rather than tearing down the stream.
           }
+        });
+
+        // Ids only: refetch, so content never rides the stream.
+        source.addEventListener("message_created", () => {
+          void queryClient.invalidateQueries({ queryKey: ["messages"] });
         });
 
         source.onerror = () => {
