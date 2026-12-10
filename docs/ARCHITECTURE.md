@@ -770,6 +770,10 @@ The storage implementation should support replacing MinIO with a production prov
 
 The application should interact with storage through an abstraction so that changing providers does not require rewriting business logic.
 
+**Decision (2026-12-10):** production uses **Amazon S3**. Upload events reach the
+storage webhook as S3 → SNS → HTTPS, and the API verifies the SNS message
+signatures. MinIO with its shared-token webhook remains the local development store.
+
 ---
 
 # 14. CDN Architecture
@@ -798,6 +802,10 @@ Private Object Storage
 ```
 
 The API should not proxy media playback.
+
+**Decision (2026-12-10):** the CDN is **Amazon CloudFront**, with Origin Access
+Control to the private bucket and short-lived CloudFront signed URLs issued by
+FastAPI. CloudFront is optional: without it, playback falls back to S3/MinIO presigned URLs.
 
 ---
 

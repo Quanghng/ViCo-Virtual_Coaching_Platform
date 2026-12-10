@@ -45,7 +45,7 @@ npm run test:e2e      # playwright; needs the dev server running; API and storag
 ```
 This Next.js version has breaking changes from older releases. Read the guides in `frontend/node_modules/next/dist/docs/` before writing Next code (see `frontend/AGENTS.md`).
 
-Worker: `docker compose up -d --build worker`; tests are in `worker/tests/`.
+Worker: `docker compose up -d --build worker`; tests are in `worker/tests/`. The image has no pytest, so run them from `worker/` with the backend venv (its deps are a superset): `..\backend\.venv\Scripts\python.exe -m pytest -q tests`.
 
 ## Backend conventions
 
