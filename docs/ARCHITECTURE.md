@@ -863,15 +863,15 @@ The following roadmap describes the recommended implementation order.
 
 ### Next Step
 
-Iteration 4 is complete. Iteration 5 starts with replacing local MinIO with
-production object storage (which also unblocks webhook signature verification
-from Iteration 2).
+Iteration 4 is complete, and the automated end-to-end pipeline test is in place
+(PLAN.md Phase 1). Next: validate RabbitMQ dead-letter handling (PLAN.md Phase 2),
+then the rest of Iteration 5 in PLAN.md order.
 
 ### Current Status (2026-12-10)
 
 The foundation and the initial Submission backend are implemented, including
 per-user upload quota enforcement. Iteration 2 still needs webhook signature
-verification (blocked on MinIO) and automated end-to-end upload verification, while most of Iteration 3 has been implemented ahead of it. The current
+verification (blocked on MinIO), while most of Iteration 3 has been implemented ahead of it. The current
 UI supports submission creation, linked uploads, role-scoped lists, and persisted
 detail/status recovery alongside standalone uploads. Iteration 4 has an authorized
 playback API with signed playlist/thumbnail URLs and ticket-gated segment redirects,
@@ -924,8 +924,12 @@ The end-to-end submission workflow was manually verified in local development
 against the real stack (Docker Compose PostgreSQL, MinIO, RabbitMQ, Redis, and the
 worker container): client draft creation, a linked direct-to-MinIO upload, the
 storage webhook, worker transcoding, and persisted status recovery in the Next.js
-UI all completed successfully. This is manual confirmation, not an automated
-integration test; no test now exercises the full storage/broker/worker pipeline.
+UI all completed successfully. The opt-in test `backend/tests/e2e/test_media_pipeline.py`
+(`VICO_TEST_E2E=1`, needs the compose stack and uvicorn) now automates it: a presigned
+PUT of a committed 2 KB MP4 reaches READY on both the asset and the submission through
+the MinIO webhook, RabbitMQ and the worker; `/play`, the signed playlist and thumbnail,
+and a segment 307 are fetched for the client and the assigned trainer. A non-video
+upload reaches FAILED. The test deletes its users, rows and objects.
 
 The backend now implements `GET /api/v1/media/{asset_id}/play` for active owners,
 assigned trainers, and administrators. It returns five-minute signed playlist and
@@ -978,7 +982,7 @@ No media processing is introduced during this iteration.
 * [x] Implement upload status transitions.
 * [x] Implement `useMediaUpload()`.
 * [x] Implement upload progress UI.
-* [x] Verify that media bytes never pass through FastAPI (source inspection and manual end-to-end verification; automated integration coverage outstanding).
+* [x] Verify that media bytes never pass through FastAPI (source inspection, plus the opt-in live test `backend/tests/e2e/test_media_pipeline.py`).
 
 The webhook currently compares a shared bearer/header token using
 `hmac.compare_digest`; it does not verify a cryptographic payload signature.
@@ -1007,10 +1011,9 @@ user row, so concurrent requests cannot both pass it.
 Media-asset status updates are connected to the upload UI via SSE. Submission
 state is shown through its GET API with polling and refetch on SSE connection or
 media events; submission-specific SSE events are not implemented. There is still no standalone
-media-status GET endpoint. The end-to-end flow was manually verified in local
-development (see the Current Status section); automated integration tests still need
-to cover processing, retry, and realtime behavior beyond the PostgreSQL-backed
-submission service/API tests.
+media-status GET endpoint. Processing success and failure are covered end to end by
+the opt-in `backend/tests/e2e/test_media_pipeline.py`; retry/dead-letter and realtime
+(SSE) behavior still lack automated live coverage.
 
 ---
 

@@ -34,5 +34,11 @@ Compose network, use host `postgres` and port `5432`.
 storage (local MinIO from Compose) and skips unless `VICO_TEST_STORAGE=1`. It checks
 that anonymous read/list/write is refused and that signed GET URLs work and expire.
 
+`tests/e2e/test_media_pipeline.py` drives the whole upload → webhook → worker →
+playback pipeline and skips unless `VICO_TEST_E2E=1`. It needs `docker compose up -d`
+and the API running (`VICO_E2E_API_URL`, default `http://localhost:8000`). It uses the
+dev database and bucket and deletes the users, rows and objects it creates.
+`fixtures/tiny.mp4` (2 KB) was generated with FFmpeg inside the worker container.
+
 Drop the disposable database after verification. Development schema upgrades are
 separate from the test migration checks.
