@@ -913,8 +913,9 @@ The following roadmap describes the recommended implementation order.
 Iteration 4 is complete, the automated end-to-end pipeline test is in place
 (PLAN.md Phase 1), RabbitMQ dead-letter handling is validated (Phase 2), and worker
 scaling and duplicate delivery are validated (Phase 3), and health checks and
-stuck-job recovery are in place (Phase 4). Next: logging and metrics (PLAN.md
-Phase 5), then the rest of Iteration 5 in PLAN.md order.
+stuck-job recovery are in place (Phase 4), and structured logging is in place
+(Phase 5). Next: storage lifecycle, S3 config and SNS signatures (PLAN.md
+Phase 6a), then the rest of Iteration 5 in PLAN.md order.
 
 ### Current Status (2026-12-10)
 
@@ -1100,7 +1101,7 @@ the opt-in `backend/tests/e2e/test_media_pipeline.py`; retry/dead-letter and rea
 * [x] Validate worker scaling (live `test_concurrent_uploads_spread_across_workers` and `test_duplicate_delivery_keeps_asset_ready` with `--scale worker=3`; prefetch stays 1, derived keys are deterministic and encodes byte-identical, `_guarded_transition` ignores replays).
 * [x] Validate RabbitMQ dead-letter handling (malformed, permanent and retries-exhausted jobs are rejected into `dlx.media.q`, transient ones back off and retry; worker and consumer unit tests plus the live `test_garbage_events_land_in_dead_letter_queue`; runbook in §7).
 * [x] Validate failure recovery (`/health` liveness and `/health/ready` readiness over Postgres/Redis/RabbitMQ returning 503 without details, verified live by stopping Redis; worker compose healthcheck on a broker-gated heartbeat file; a lifespan sweeper fails UPLOADED/TRANSCODING assets idle past `MEDIA_STUCK_UPLOADED_AFTER_SECONDS`/`MEDIA_STUCK_TRANSCODING_AFTER_SECONDS` with reason `PROCESSING_TIMEOUT` under a guarded transition, covered by `test_sweeper_fails_stuck_media_and_loses_to_late_events`).
-* [ ] Validate observability (structured logging and metrics, PLAN.md Phase 5).
+* [x] Validate observability (backend and worker log one JSON object per line via stdlib `logging` with a scrubbing formatter; backend lines carry `request_id` and the response an `X-Request-ID` header, worker lines carry `asset_id`; `test_log_hygiene.py` scans playback and webhook logs for tokens, signed URLs and storage keys. No metrics exporter is a dependency, so none was added: alert on the log fields in `docs/phase-5-notes.md`).
 
 ---
 

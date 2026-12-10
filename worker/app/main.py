@@ -8,6 +8,7 @@ import asyncio
 import logging
 import signal
 import tempfile
+import time
 from pathlib import Path
 
 import aio_pika
@@ -15,6 +16,7 @@ from aio_pika.abc import AbstractExchange, AbstractIncomingMessage
 from pydantic import ValidationError
 
 from app.config import settings
+from app.logging_config import asset_id_var, configure_logging
 from app.contracts.events import (
     MediaEvent,
     MediaFailedEvent,
@@ -69,6 +71,7 @@ class MediaWorker:
 
     async def _on_message(self, message: AbstractIncomingMessage) -> None:
         async with message.process(requeue=False, ignore_processed=True):
+            asset_id_var.set(None)  # a reused task context must not leak the last asset
             try:
                 event = MediaUploadedEvent.model_validate_json(message.body)
             except ValidationError:
@@ -77,6 +80,7 @@ class MediaWorker:
                 return
 
             payload = event.data
+            asset_id_var.set(str(payload.asset_id))
             attempt = int(message.headers.get(_ATTEMPT_HEADER, 1) or 1)
             logger.info(
                 "Processing asset %s (attempt %s)", payload.asset_id, attempt
@@ -93,6 +97,7 @@ class MediaWorker:
                 attempt=attempt,
             )
 
+            started = time.monotonic()
             try:
                 result = await self._processor.process(payload)
             except PermanentFailure as exc:
@@ -118,7 +123,10 @@ class MediaWorker:
 
             await self._publish(MediaTranscodedEvent(data=result))
             logger.info(
-                "Asset %s ready (%.2fs)", payload.asset_id, result.duration_seconds
+                "Asset %s ready: transcode_seconds=%.1f media_seconds=%.2f",
+                payload.asset_id,
+                time.monotonic() - started,
+                result.duration_seconds,
             )
 
     async def _handle_transient(
@@ -208,10 +216,7 @@ class MediaWorker:
 
 
 async def main() -> None:
-    logging.basicConfig(
-        level=settings.LOG_LEVEL,
-        format="%(asctime)s %(levelname)s %(name)s %(message)s",
-    )
+    configure_logging(settings.LOG_LEVEL)
     worker = MediaWorker()
 
     loop = asyncio.get_running_loop()

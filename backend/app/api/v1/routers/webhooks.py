@@ -75,15 +75,15 @@ async def storage_webhook(
     rejected: list[MediaAsset] = []
     for key in _extract_keys(payload):
         if not key.startswith(SOURCE_KEY_PREFIX):
-            logger.debug("Ignoring non-source object notification: %s", key)
+            logger.debug("Ignoring non-source object notification")
             continue
         meta = await storage.head_object(key)
         if meta is None:
-            logger.warning("Webhook key not found in storage, skipping: %s", key)
+            logger.warning("Webhook object not found in storage, skipping")
             continue
         # A presigned PUT cannot cap size, so the limit is enforced here.
         if meta.size > settings.MAX_UPLOAD_BYTES:
-            logger.warning("Deleting oversized upload %s (%s bytes)", key, meta.size)
+            logger.warning("Deleting oversized upload (%s bytes)", meta.size)
             await storage.delete_object(key)
             asset = await media_service.reject_upload(
                 db,

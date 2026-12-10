@@ -53,3 +53,13 @@ def test_not_ready_when_a_dependency_is_down(probes, monkeypatch, down):
     assert response.status_code == 503
     assert response.json() == {"status": "unavailable"}
     assert "hunter2" not in response.text and "internal-host" not in response.text
+
+
+def test_response_carries_request_id():
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    client = TestClient(app)  # no lifespan: /health touches no dependency
+    assert client.get("/health", headers={"x-request-id": "abc"}).headers["x-request-id"] == "abc"
+    assert len(client.get("/health").headers["x-request-id"]) == 32

@@ -14,10 +14,12 @@ from app.consumers.media_status import MediaStatusConsumer
 from app.consumers.stuck_sweeper import run_stuck_sweeper
 from app.core.broker import RabbitMQBroker
 from app.core.config import settings
+from app.core.logging import RequestIdMiddleware, configure_logging
 from app.core.realtime import RealtimePublisher
 from app.core.storage import S3StorageClient
 from app.db.session import AsyncSessionLocal, engine
 
+configure_logging(settings.LOG_LEVEL)
 logger = logging.getLogger(__name__)
 
 _READY_TIMEOUT_SECONDS = 2.0
@@ -68,6 +70,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.add_middleware(RequestIdMiddleware)
 app.include_router(api_router, prefix=settings.API_V1_PREFIX)
 
 
