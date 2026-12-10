@@ -2,11 +2,12 @@ import uuid
 from unittest.mock import AsyncMock
 
 import pytest
-from app.api.v1.routers.auth import router
-from app.db.session import get_db
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.v1.routers.auth import router
+from app.db.session import get_db
 
 
 @pytest.fixture

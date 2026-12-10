@@ -5,6 +5,10 @@ from unittest.mock import AsyncMock
 
 import jwt
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.api.deps import get_storage
 from app.api.v1.routers.media import router
 from app.core.config import settings
@@ -16,9 +20,6 @@ from app.models.submission import Submission
 from app.models.user import User, UserRole
 from app.services import playback_service
 from app.services.playback_service import create_segment_ticket
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
-from sqlalchemy.ext.asyncio import AsyncSession
 
 
 @pytest.fixture
