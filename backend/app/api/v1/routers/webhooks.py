@@ -1,15 +1,17 @@
 import hmac
+import json
 import logging
 from typing import Annotated, Any
 from urllib.parse import unquote_plus
 
-from fastapi import APIRouter, Body, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_rabbitmq, get_realtime, get_storage
 from app.core.broker import RabbitMQBroker
 from app.core.config import settings
 from app.core.realtime import RealtimePublisher
+from app.core.sns import SnsVerificationError, confirm_subscription, verify_sns_message
 from app.core.storage import StorageClient
 from app.db.session import get_db
 from app.models.media_asset import MediaAsset
@@ -54,9 +56,29 @@ def _extract_keys(payload: dict[str, Any]) -> list[str]:
     return keys
 
 
+async def _unwrap_sns(body: dict[str, Any]) -> dict[str, Any] | None:
+    """Verify an SNS envelope; return the inner S3 event, or None if fully handled."""
+    try:
+        await verify_sns_message(body)
+        expected = settings.SNS_TOPIC_ARN
+        if not expected or not hmac.compare_digest(str(body.get("TopicArn", "")), expected):
+            raise SnsVerificationError("unexpected topic")
+        if body["Type"] == "SubscriptionConfirmation":
+            await confirm_subscription(str(body.get("SubscribeURL", "")))
+            return None
+        inner = json.loads(body["Message"])
+    except SnsVerificationError:
+        logger.warning("Rejected SNS message")
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Invalid SNS message") from None
+    except (KeyError, ValueError):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Malformed SNS message") from None
+    return inner if isinstance(inner, dict) else {}
+
+
 @router.post("/storage", status_code=status.HTTP_200_OK)
 async def storage_webhook(
-    payload: Annotated[dict[str, Any], Body()],
+    request: Request,
+    x_amz_sns_message_type: Annotated[str | None, Header()] = None,
     authorization: Annotated[str | None, Header()] = None,
     x_storage_webhook_token: Annotated[str | None, Header()] = None,
     db: AsyncSession = Depends(get_db, scope="function"),
@@ -64,12 +86,26 @@ async def storage_webhook(
     broker: RabbitMQBroker = Depends(get_rabbitmq),
     realtime: RealtimePublisher = Depends(get_realtime),
 ) -> dict[str, int]:
-    """Receive MinIO ObjectCreated events and mark assets UPLOADED.
+    """Receive ObjectCreated events (MinIO or S3 via SNS) and mark assets UPLOADED.
 
-    Verified by shared secret; each key is confirmed via head_object before any
+    Verified by shared secret (MinIO) or SNS signature (S3); each key is confirmed via head_object before any
     state change, and the PENDING -> UPLOADED transition is idempotent.
     """
-    _verify_token(authorization, x_storage_webhook_token)
+    # SNS posts JSON as text/plain, so parse the body ourselves.
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid JSON") from None
+    if not isinstance(body, dict):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid payload")
+
+    if x_amz_sns_message_type:
+        payload = await _unwrap_sns(body)
+        if payload is None:  # subscription confirmed
+            return {"processed": 0}
+    else:
+        _verify_token(authorization, x_storage_webhook_token)
+        payload = body
 
     uploaded: list[MediaAsset] = []
     rejected: list[MediaAsset] = []

@@ -1,0 +1,16 @@
+{
+  "Rules": [
+    {
+      "ID": "abort-incomplete-multipart",
+      "Status": "Enabled",
+      "Filter": {},
+      "AbortIncompleteMultipartUpload": { "DaysAfterInitiation": 1 }
+    },
+    {
+      "ID": "expire-tagged-orphan-sources",
+      "Status": "Enabled",
+      "Filter": { "And": { "Prefix": "media/", "Tags": [{ "Key": "vico-orphan", "Value": "true" }] } },
+      "Expiration": { "Days": 1 }
+    }
+  ]
+}

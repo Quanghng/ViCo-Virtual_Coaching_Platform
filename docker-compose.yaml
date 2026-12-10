@@ -88,6 +88,8 @@ services:
       mc mb --ignore-existing local/\"$$S3_MEDIA_BUCKET\" &&
       mc anonymous set none local/\"$$S3_MEDIA_BUCKET\" &&
       mc event add --ignore-existing local/\"$$S3_MEDIA_BUCKET\" arn:minio:sqs::vico:webhook --event put --prefix media/ &&
+      (mc ilm rule rm --all --force local/\"$$S3_MEDIA_BUCKET\" || true) &&
+      mc ilm rule add --prefix media/ --tags vico-orphan=true --expire-days 1 local/\"$$S3_MEDIA_BUCKET\" &&
       echo 'MinIO bucket + ObjectCreated notification configured'
       "
     restart: "no"

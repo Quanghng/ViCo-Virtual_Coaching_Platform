@@ -84,6 +84,8 @@ class Settings(BaseSettings):
 
     # Storage webhook shared-secret (MinIO bucket notification -> FastAPI)
     STORAGE_WEBHOOK_TOKEN: str = Field(min_length=32)
+    # Production: the SNS topic S3 publishes to. Empty disables the SNS path.
+    SNS_TOPIC_ARN: str = ""
 
     @computed_field  # type: ignore[prop-decorator]
     @property

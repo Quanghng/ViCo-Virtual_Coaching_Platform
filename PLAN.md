@@ -13,7 +13,7 @@ Run them in order: later phases use the test harness and health checks from earl
 - [x] Phase 3 — Worker scaling and idempotency (done 2026-12-10)
 - [x] Phase 4 — Health checks and stuck-job recovery (done 2026-12-10)
 - [x] Phase 5 — Logging and metrics (done 2026-12-10)
-- [ ] Phase 6a — Storage lifecycle, S3 config and SNS webhook signatures (code)
+- [x] Phase 6a — Storage lifecycle, S3 config and SNS webhook signatures (code) (done 2026-12-10)
 - [ ] Phase 6b — Verify against real S3 + SNS
 - [ ] Phase 7a — CloudFront delivery (code)
 - [ ] Phase 7b — Verify real CloudFront playback
