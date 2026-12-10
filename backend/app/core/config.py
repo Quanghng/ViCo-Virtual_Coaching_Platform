@@ -73,6 +73,11 @@ class Settings(BaseSettings):
     USER_STORAGE_QUOTA_BYTES: int = 1024 * 1024 * 1024
     ALLOWED_UPLOAD_MIME_PREFIXES: list[str] = ["video/"]
 
+    # Stuck-job recovery: UPLOADED/TRANSCODING assets untouched this long become FAILED.
+    # Worst-case worker run is ~3 attempts x (60s probe + 300s ffmpeg + 60s thumbnail).
+    MEDIA_STUCK_AFTER_SECONDS: int = 3600
+    MEDIA_STUCK_SWEEP_INTERVAL_SECONDS: int = 60
+
     # Storage webhook shared-secret (MinIO bucket notification -> FastAPI)
     STORAGE_WEBHOOK_TOKEN: str = Field(min_length=32)
 

@@ -7,6 +7,8 @@ worker's entire contract with the rest of the system.
 import asyncio
 import logging
 import signal
+import tempfile
+from pathlib import Path
 
 import aio_pika
 from aio_pika.abc import AbstractExchange, AbstractIncomingMessage
@@ -29,6 +31,18 @@ from app.storage import WorkerStorage
 logger = logging.getLogger("worker")
 
 _ATTEMPT_HEADER = "x-attempt"
+
+# The compose healthcheck reads this file's age; there is no HTTP surface to probe.
+HEARTBEAT_FILE = Path(tempfile.gettempdir()) / "worker.alive"
+_HEARTBEAT_SECONDS = 10
+
+
+async def _heartbeat(connection) -> None:
+    """Touch HEARTBEAT_FILE while the broker connection is up."""
+    while True:
+        if connection.connected.is_set():
+            HEARTBEAT_FILE.touch()
+        await asyncio.sleep(_HEARTBEAT_SECONDS)
 
 
 class MediaWorker:
@@ -179,12 +193,14 @@ class MediaWorker:
             await queue.bind(self._media_exchange, routing_key="media.uploaded")
 
             await queue.consume(self._on_message)
+            heartbeat = asyncio.create_task(_heartbeat(connection))
             logger.info(
                 "Media worker consuming '%s' with prefetch=%s",
                 settings.MEDIA_TRANSCODE_QUEUE,
                 settings.WORKER_PREFETCH_COUNT,
             )
             await self._stopping.wait()
+            heartbeat.cancel()
             logger.info("Shutdown requested; draining in-flight job")
 
     def request_stop(self) -> None:

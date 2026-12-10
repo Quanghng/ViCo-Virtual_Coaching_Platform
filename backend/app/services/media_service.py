@@ -227,3 +227,34 @@ async def mark_failed(
             "processed_at": datetime.now(timezone.utc),
         },
     )
+
+
+async def fail_stuck(db: AsyncSession) -> list[MediaAsset]:
+    """Fail assets stuck in UPLOADED/TRANSCODING past MEDIA_STUCK_AFTER_SECONDS.
+
+    Each asset gets its own guarded UPDATE that rechecks status and age, so a
+    late media.transcoded either wins first (guard skips it here) or finds the
+    asset FAILED and is ignored by mark_ready's guard.
+    """
+    stuck = (
+        MediaAsset.status.in_((MediaAssetStatus.UPLOADED, MediaAssetStatus.TRANSCODING)),
+        MediaAsset.updated_at
+        < func.now() - timedelta(seconds=settings.MEDIA_STUCK_AFTER_SECONDS),
+    )
+    failed = []
+    for asset_id in (await db.scalars(select(MediaAsset.id).where(*stuck))).all():
+        asset = await _guarded_transition(
+            db,
+            where=(MediaAsset.id == asset_id, *stuck),
+            values={
+                "status": MediaAssetStatus.FAILED,
+                # shortcut: no dedicated enum value (needs a migration + UI label);
+                # the detail tells a timeout apart from an FFmpeg error.
+                "failure_reason": MediaFailureReason.TRANSCODE_FAILED,
+                "failure_detail": "Processing timed out",
+                "processed_at": datetime.now(timezone.utc),
+            },
+        )
+        if asset is not None:
+            failed.append(asset)
+    return failed

@@ -10,12 +10,13 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.api.deps import get_realtime, get_storage
 from app.api.v1.api import api_router
+from app.consumers.stuck_sweeper import sweep_once
 from app.core.config import settings
 from app.core.security import create_access_token
 from app.db.session import get_db
@@ -23,6 +24,8 @@ from app.models import (
     Base,
     Conversation,
     MediaAsset,
+    Message,
+    MessageType,
     Review,
     ReviewAnnotation,
     Submission,
@@ -652,3 +655,96 @@ async def test_conversation_messages_authorization_and_system_entries(submission
     assert messages[2]["media_asset_id"] == str(asset_id)
     assert messages[3]["review_id"] is not None
     assert messages[3]["sender_id"] == str(users["trainer"].id)
+
+
+async def test_sweeper_fails_stuck_media_and_loses_to_late_events(submission_api):
+    client, sessions, users, _ = submission_api
+
+    async def upload(state):
+        draft = await create_draft(client, users)
+        ticket = (
+            await client.post(
+                "/api/v1/media/request-upload",
+                headers=authorization(users["client"]),
+                json=upload_payload(draft["id"]),
+            )
+        ).json()
+        asset_id = uuid.UUID(ticket["asset_id"])
+        async with sessions.begin() as db:
+            await media_service.mark_uploaded(
+                db, storage_key=ticket["storage_key"], size_bytes=1024
+            )
+            if state == MediaAssetStatus.TRANSCODING:
+                await media_service.mark_transcoding(db, asset_id=asset_id)
+        return asset_id, uuid.UUID(draft["id"])
+
+    def backdate(asset_id, seconds):
+        # SQL-side clock, like the sweeper: no tz-aware Python datetimes.
+        return (
+            update(MediaAsset)
+            .where(MediaAsset.id == asset_id)
+            .values(updated_at=func.now() - timedelta(seconds=seconds))
+        )
+
+    stuck_after = settings.MEDIA_STUCK_AFTER_SECONDS
+    transcoding, transcoding_sub = await upload(MediaAssetStatus.TRANSCODING)
+    uploaded, uploaded_sub = await upload(MediaAssetStatus.UPLOADED)
+    fresh, _ = await upload(MediaAssetStatus.TRANSCODING)
+    late_ready, _ = await upload(MediaAssetStatus.TRANSCODING)
+    async with sessions.begin() as db:
+        for asset_id in (transcoding, uploaded, late_ready):
+            await db.execute(backdate(asset_id, stuck_after + 60))
+        await db.execute(backdate(fresh, stuck_after - 60))
+        # The late media.transcoded lands before the sweep: the sweep must skip it.
+        assert await media_service.mark_ready(
+            db,
+            asset_id=late_ready,
+            playback_key="derived/late/index.m3u8",
+            thumbnail_key="derived/late/thumb.jpg",
+            duration_seconds=5,
+        )
+
+    realtime = AsyncMock()
+    assert await sweep_once(sessions, realtime) == 2
+    assert await sweep_once(sessions, realtime) == 0  # replayed sweep is a no-op
+
+    async with sessions() as db:
+        for asset_id, submission_id in (
+            (transcoding, transcoding_sub),
+            (uploaded, uploaded_sub),
+        ):
+            asset = await db.get(MediaAsset, asset_id)
+            assert asset.status == MediaAssetStatus.FAILED
+            assert asset.failure_reason == MediaFailureReason.TRANSCODE_FAILED
+            assert asset.failure_detail == "Processing timed out"
+            assert (await db.get(Submission, submission_id)).status == (
+                SubmissionStatus.FAILED
+            )
+        assert (await db.get(MediaAsset, fresh)).status == MediaAssetStatus.TRANSCODING
+        assert (await db.get(MediaAsset, late_ready)).status == MediaAssetStatus.READY
+        assert (
+            await db.scalar(
+                select(func.count())
+                .select_from(Message)
+                .where(Message.type == MessageType.SYSTEM)
+            )
+        ) == 2
+
+    # Same fan-out as a worker failure: media_updated to the owner, chat to both sides.
+    events = [call.args[1].type for call in realtime.publish.await_args_list]
+    assert events.count("media_updated") == 2
+    assert events.count("message_created") == 4
+
+    # A media.transcoded that arrives after the sweep loses cleanly.
+    async with sessions.begin() as db:
+        assert (
+            await media_service.mark_ready(
+                db,
+                asset_id=transcoding,
+                playback_key="derived/x/index.m3u8",
+                thumbnail_key="derived/x/thumb.jpg",
+                duration_seconds=5,
+            )
+            is None
+        )
+        assert await media_service.mark_transcoding(db, asset_id=uploaded) is None

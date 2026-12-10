@@ -904,8 +904,9 @@ The following roadmap describes the recommended implementation order.
 
 Iteration 4 is complete, the automated end-to-end pipeline test is in place
 (PLAN.md Phase 1), RabbitMQ dead-letter handling is validated (Phase 2), and worker
-scaling and duplicate delivery are validated (Phase 3). Next: health checks and
-stuck-job recovery (PLAN.md Phase 4), then the rest of Iteration 5 in PLAN.md order.
+scaling and duplicate delivery are validated (Phase 3), and health checks and
+stuck-job recovery are in place (Phase 4). Next: logging and metrics (PLAN.md
+Phase 5), then the rest of Iteration 5 in PLAN.md order.
 
 ### Current Status (2026-12-10)
 
@@ -932,7 +933,11 @@ RabbitMQ dead-letter handling is validated: poison messages and failed jobs reac
 `dlx.media.q`, and §7 has the inspect/requeue runbook. Worker scaling is validated
 with `--scale worker=3` (concurrent uploads spread across workers; a duplicated
 `media.uploaded` leaves the asset READY and its byte-identical derived output
-unchanged). The rest of Iteration 5 remains outstanding.
+unchanged). `/health/ready` checks Postgres, Redis and RabbitMQ (503 when one is
+down, verified live by stopping Redis), the worker has a compose healthcheck, and a
+backend sweeper marks assets stuck in UPLOADED/TRANSCODING for longer than
+`MEDIA_STUCK_AFTER_SECONDS` (default 1 h) FAILED with the usual chat and SSE events.
+Logging, metrics and the rest of Iteration 5 remain outstanding.
 
 Checked implementation items below mean the code exists, not that the complete
 deployed flow has passed integration testing. Source inspection confirms the
@@ -1085,7 +1090,8 @@ the opt-in `backend/tests/e2e/test_media_pipeline.py`; retry/dead-letter and rea
 * [ ] Validate storage lifecycle policies.
 * [x] Validate worker scaling (live `test_concurrent_uploads_spread_across_workers` and `test_duplicate_delivery_keeps_asset_ready` with `--scale worker=3`; prefetch stays 1, derived keys are deterministic and encodes byte-identical, `_guarded_transition` ignores replays).
 * [x] Validate RabbitMQ dead-letter handling (malformed, permanent and retries-exhausted jobs are rejected into `dlx.media.q`, transient ones back off and retry; worker and consumer unit tests plus the live `test_garbage_events_land_in_dead_letter_queue`; runbook in §7).
-* [ ] Validate observability and failure recovery.
+* [x] Validate failure recovery (`/health` liveness and `/health/ready` readiness over Postgres/Redis/RabbitMQ returning 503 without details, verified live by stopping Redis; worker compose healthcheck on a broker-gated heartbeat file; a lifespan sweeper fails UPLOADED/TRANSCODING assets idle past `MEDIA_STUCK_AFTER_SECONDS` under a guarded transition, covered by `test_sweeper_fails_stuck_media_and_loses_to_late_events`).
+* [ ] Validate observability (structured logging and metrics, PLAN.md Phase 5).
 
 ---
 

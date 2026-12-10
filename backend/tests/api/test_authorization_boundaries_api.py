@@ -20,6 +20,8 @@ PUBLIC = {
     ("POST", "/api/v1/webhooks/storage"),
     ("GET", "/api/v1/realtime/stream"),
     ("GET", "/health"),
+    # Orchestrator probe; answers only ok/unavailable (see test_health_api.py).
+    ("GET", "/health/ready"),
     # Authenticated by a playback ticket; see test_segment_redirect_requires_valid_ticket.
     ("GET", "/api/v1/media/{asset_id}/play/segments/{segment}"),
 }
