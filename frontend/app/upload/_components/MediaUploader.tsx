@@ -33,6 +33,7 @@ const FAILURE_LABEL: Record<MediaFailureReason, string> = {
   TRANSCODE_FAILED: "Transcoding failed.",
   ARTIFACT_UPLOAD_FAILED: "Processed files could not be stored.",
   RETRIES_EXHAUSTED: "Processing failed after several attempts.",
+  PROCESSING_TIMEOUT: "Processing took too long and was stopped.",
 };
 
 function formatBytes(bytes: number): string {

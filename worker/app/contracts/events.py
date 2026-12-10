@@ -28,6 +28,7 @@ class MediaFailureReason(str, enum.Enum):
     TRANSCODE_FAILED = "TRANSCODE_FAILED"
     ARTIFACT_UPLOAD_FAILED = "ARTIFACT_UPLOAD_FAILED"
     RETRIES_EXHAUSTED = "RETRIES_EXHAUSTED"
+    PROCESSING_TIMEOUT = "PROCESSING_TIMEOUT"  # backend stuck-job sweeper only
 
 
 def _utcnow() -> datetime:

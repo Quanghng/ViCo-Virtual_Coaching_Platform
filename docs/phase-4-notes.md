@@ -6,8 +6,9 @@
   2 s timeout each, concurrently. 200 `{"status":"ok"}` or 503 `{"status":"unavailable"}`; the
   failing check is logged, never returned. Public, like `/health` (added to the route-sweep allowlist).
 - `media_service.fail_stuck` + `consumers/stuck_sweeper.py`: every `MEDIA_STUCK_SWEEP_INTERVAL_SECONDS`
-  (60) a lifespan task fails UPLOADED/TRANSCODING assets whose `updated_at` is older than
-  `MEDIA_STUCK_AFTER_SECONDS` (3600). One guarded UPDATE per asset rechecks status and age in SQL,
+  (60) a lifespan task fails assets idle in UPLOADED past `MEDIA_STUCK_UPLOADED_AFTER_SECONDS` (6 h)
+  or TRANSCODING past `MEDIA_STUCK_TRANSCODING_AFTER_SECONDS` (45 min) with reason
+  `PROCESSING_TIMEOUT` (migration `b3d7e9f1a2c4`). One guarded UPDATE per asset rechecks status and age,
   syncs the submission, writes the SYSTEM chat entry, then publishes `media_updated`/`message_created`.
 - Worker touches `/tmp/worker.alive` every 10 s while connected; compose healthcheck fails past 30 s.
 
@@ -21,10 +22,9 @@
 ## Race with a late `media.transcoded`
 - Sweep first: asset is FAILED, `mark_ready`'s guard (UPLOADED/TRANSCODING) makes the event a no-op.
 - Event first: asset is READY, the sweep's per-row guard skips it. Both orders are in the integration test.
-- Threshold 1 h vs worst case ≈ 3 attempts × (60 s probe + 300 s FFmpeg + 60 s thumbnail) + backoff ≈ 21 min.
-  The clock is `updated_at`, which the worker's retries don't refresh, so the full run must fit.
+- TRANSCODING limit 45 min vs worst case ≈ 3 × (60 s probe + 300 s FFmpeg + 60 s thumb) + backoff ≈ 21 min;
+  retries don't refresh `updated_at`. UPLOADED gets 6 h because it includes RabbitMQ queue wait.
 
 ## Still open
-- Reuses `TRANSCODE_FAILED` with detail "Processing timed out" (a new enum value needs a migration and a UI label).
-- Queue wait counts toward the threshold: a backlog over 1 h fails assets still queued (raise the setting).
+- A backlog over 6 h still fails queued assets, and the failure is final until B2 (upload retry) exists.
 - Plain compose doesn't restart an unhealthy container; the healthcheck only reports.

@@ -686,15 +686,21 @@ async def test_sweeper_fails_stuck_media_and_loses_to_late_events(submission_api
             .values(updated_at=func.now() - timedelta(seconds=seconds))
         )
 
-    stuck_after = settings.MEDIA_STUCK_AFTER_SECONDS
+    uploaded_after = settings.MEDIA_STUCK_UPLOADED_AFTER_SECONDS
+    transcoding_after = settings.MEDIA_STUCK_TRANSCODING_AFTER_SECONDS
+    assert uploaded_after > transcoding_after + 60
     transcoding, transcoding_sub = await upload(MediaAssetStatus.TRANSCODING)
     uploaded, uploaded_sub = await upload(MediaAssetStatus.UPLOADED)
     fresh, _ = await upload(MediaAssetStatus.TRANSCODING)
+    queued, _ = await upload(MediaAssetStatus.UPLOADED)
     late_ready, _ = await upload(MediaAssetStatus.TRANSCODING)
     async with sessions.begin() as db:
-        for asset_id in (transcoding, uploaded, late_ready):
-            await db.execute(backdate(asset_id, stuck_after + 60))
-        await db.execute(backdate(fresh, stuck_after - 60))
+        for asset_id in (transcoding, late_ready):
+            await db.execute(backdate(asset_id, transcoding_after + 60))
+        await db.execute(backdate(uploaded, uploaded_after + 60))
+        await db.execute(backdate(fresh, transcoding_after - 60))
+        # Waiting in a queue backlog: past the TRANSCODING limit, not the UPLOADED one.
+        await db.execute(backdate(queued, transcoding_after + 60))
         # The late media.transcoded lands before the sweep: the sweep must skip it.
         assert await media_service.mark_ready(
             db,
@@ -715,12 +721,13 @@ async def test_sweeper_fails_stuck_media_and_loses_to_late_events(submission_api
         ):
             asset = await db.get(MediaAsset, asset_id)
             assert asset.status == MediaAssetStatus.FAILED
-            assert asset.failure_reason == MediaFailureReason.TRANSCODE_FAILED
+            assert asset.failure_reason == MediaFailureReason.PROCESSING_TIMEOUT
             assert asset.failure_detail == "Processing timed out"
             assert (await db.get(Submission, submission_id)).status == (
                 SubmissionStatus.FAILED
             )
         assert (await db.get(MediaAsset, fresh)).status == MediaAssetStatus.TRANSCODING
+        assert (await db.get(MediaAsset, queued)).status == MediaAssetStatus.UPLOADED
         assert (await db.get(MediaAsset, late_ready)).status == MediaAssetStatus.READY
         assert (
             await db.scalar(

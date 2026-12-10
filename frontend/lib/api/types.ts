@@ -99,7 +99,8 @@ export type MediaFailureReason =
   | "UNSUPPORTED_CODEC"
   | "TRANSCODE_FAILED"
   | "ARTIFACT_UPLOAD_FAILED"
-  | "RETRIES_EXHAUSTED";
+  | "RETRIES_EXHAUSTED"
+  | "PROCESSING_TIMEOUT";
 
 /** Mirrors the backend `MediaUpdatedData` Pydantic schema. */
 export interface MediaUpdatedData {

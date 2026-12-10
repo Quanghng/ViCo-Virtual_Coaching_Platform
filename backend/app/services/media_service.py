@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import PurePosixPath
 from typing import Any
 
-from sqlalchemy import ColumnElement, func, or_, select, update
+from sqlalchemy import ColumnElement, and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -230,16 +230,27 @@ async def mark_failed(
 
 
 async def fail_stuck(db: AsyncSession) -> list[MediaAsset]:
-    """Fail assets stuck in UPLOADED/TRANSCODING past MEDIA_STUCK_AFTER_SECONDS.
+    """Fail assets left in UPLOADED/TRANSCODING past their MEDIA_STUCK_* threshold.
 
     Each asset gets its own guarded UPDATE that rechecks status and age, so a
     late media.transcoded either wins first (guard skips it here) or finds the
     asset FAILED and is ignored by mark_ready's guard.
     """
+
+    def idle(status: MediaAssetStatus, seconds: int) -> ColumnElement[bool]:
+        return and_(
+            MediaAsset.status == status,
+            MediaAsset.updated_at < func.now() - timedelta(seconds=seconds),
+        )
+
     stuck = (
-        MediaAsset.status.in_((MediaAssetStatus.UPLOADED, MediaAssetStatus.TRANSCODING)),
-        MediaAsset.updated_at
-        < func.now() - timedelta(seconds=settings.MEDIA_STUCK_AFTER_SECONDS),
+        or_(
+            idle(MediaAssetStatus.UPLOADED, settings.MEDIA_STUCK_UPLOADED_AFTER_SECONDS),
+            idle(
+                MediaAssetStatus.TRANSCODING,
+                settings.MEDIA_STUCK_TRANSCODING_AFTER_SECONDS,
+            ),
+        ),
     )
     failed = []
     for asset_id in (await db.scalars(select(MediaAsset.id).where(*stuck))).all():
@@ -248,9 +259,7 @@ async def fail_stuck(db: AsyncSession) -> list[MediaAsset]:
             where=(MediaAsset.id == asset_id, *stuck),
             values={
                 "status": MediaAssetStatus.FAILED,
-                # shortcut: no dedicated enum value (needs a migration + UI label);
-                # the detail tells a timeout apart from an FFmpeg error.
-                "failure_reason": MediaFailureReason.TRANSCODE_FAILED,
+                "failure_reason": MediaFailureReason.PROCESSING_TIMEOUT,
                 "failure_detail": "Processing timed out",
                 "processed_at": datetime.now(timezone.utc),
             },

@@ -73,9 +73,11 @@ class Settings(BaseSettings):
     USER_STORAGE_QUOTA_BYTES: int = 1024 * 1024 * 1024
     ALLOWED_UPLOAD_MIME_PREFIXES: list[str] = ["video/"]
 
-    # Stuck-job recovery: UPLOADED/TRANSCODING assets untouched this long become FAILED.
-    # Worst-case worker run is ~3 attempts x (60s probe + 300s ffmpeg + 60s thumbnail).
-    MEDIA_STUCK_AFTER_SECONDS: int = 3600
+    # Stuck-job recovery: assets untouched this long become FAILED (PROCESSING_TIMEOUT).
+    # UPLOADED includes time queued in RabbitMQ, so it gets a long allowance for backlogs.
+    MEDIA_STUCK_UPLOADED_AFTER_SECONDS: int = 6 * 3600
+    # Worst-case worker run is ~3 attempts x (60s probe + 300s ffmpeg + 60s thumbnail) = ~21 min.
+    MEDIA_STUCK_TRANSCODING_AFTER_SECONDS: int = 2700
     MEDIA_STUCK_SWEEP_INTERVAL_SECONDS: int = 60
 
     # Storage webhook shared-secret (MinIO bucket notification -> FastAPI)
