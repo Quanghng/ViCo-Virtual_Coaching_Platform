@@ -863,10 +863,10 @@ The following roadmap describes the recommended implementation order.
 
 ### Next Step
 
-Remaining Iteration 4 items: trainer/client/admin authorization-boundary tests
-across all APIs (conversation messages already have participant/non-participant
-cases) and storage-privacy verification (private buckets, signed-URL expiry,
-no key leakage in responses or events).
+Remaining Iteration 4 items: resource-level (participant vs non-participant)
+authorization tests for every media asset, submission, review and conversation
+endpoint against PostgreSQL, and storage-privacy verification (private buckets,
+signed-URL expiry, no key leakage in responses or events).
 
 ### Current Status (2026-12-10)
 
@@ -1022,7 +1022,7 @@ submission service/API tests.
 * [x] Block public `ADMIN` registration and add API regression tests (`backend/tests/api/test_auth_registration_api.py`).
 * [ ] Verify object storage remains private.
 * [ ] Verify authorization for every protected media asset.
-* [ ] Test trainer/client/admin authorization boundaries.
+* [x] Test trainer/client/admin authorization boundaries (route sweep: `backend/tests/api/test_authorization_boundaries_api.py` checks every non-public route rejects anonymous/invalid tokens, plus role gates; resource-level cases remain under "Verify authorization for every protected media asset").
 
 ---
 
