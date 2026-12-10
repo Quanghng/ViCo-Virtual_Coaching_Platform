@@ -1,0 +1,317 @@
+# PLAN — finishing the roadmap
+
+Source: `docs/ARCHITECTURE.md` §17 as of 2026-12-10. Iterations 1–4 are done.
+What remains is Iteration 5, plus some gaps carried over from Iterations 2–3.
+
+Each phase is sized for **one `/goal` run** and **one review of about 10 minutes**.
+Run them in order: later phases use the test harness and health checks from earlier ones.
+
+## Progress
+
+- [ ] Phase 1 — Automated end-to-end pipeline test
+- [ ] Phase 2 — Dead-letter handling
+- [ ] Phase 3 — Worker scaling and idempotency
+- [ ] Phase 4 — Health checks and stuck-job recovery
+- [ ] Phase 5 — Logging and metrics
+- [ ] Phase 6a — Storage lifecycle, S3 config and SNS webhook signatures (code)
+- [ ] Phase 6b — Verify against real S3 + SNS
+- [ ] Phase 7a — CloudFront delivery (code)
+- [ ] Phase 7b — Verify real CloudFront playback
+- [ ] B1 — Chat pagination
+- [ ] B2 — Upload retry/reset
+- [ ] B3 — Trainer discovery
+- [ ] B4 — `submission_updated` SSE event
+- [ ] B5 — Notification worker
+
+## Rules for every phase
+
+Paste these with each `/goal` (they repeat CLAUDE.md, but `/goal` runs are long):
+
+- Read `docs/ARCHITECTURE.md` §17 and the files listed under the phase first. Do only the phase's scope.
+- Media bytes never pass through FastAPI. FFmpeg stays in `worker/`. Buckets stay private.
+- Every schema change needs an Alembic migration. New env vars go in `config.py` and `.env.example`.
+- Run the phase's "Done when" commands and paste their real output. Don't call a skipped test a pass.
+- Tick the roadmap item in §17 and update "Current Status" and "Next Step".
+- When every "Done when" item passes, change the phase's line under **Progress** in this file from `- [ ]` to `- [x]`, and add the date, e.g. `- [x] Phase 1 — … (done 2026-12-11)`. Change nothing else in PLAN.md. A BLOCKED phase stays unticked.
+- Leave the changes uncommitted, then write `docs/phase-N-notes.md` (≤ 30 lines): what changed, how it was verified, and what's still open.
+- **HUMAN CHECKPOINT:** when a phase reaches one, write its checklist into `docs/phase-N-notes.md`, print the same checklist, and **stop**. The goal is met at that point. Don't create, change or delete cloud resources yourself (no write calls with the AWS CLI or SDK), don't mock the real resource to get past the checkpoint, and never ask for secrets in chat: I put them in `.env`. The work continues only in the matching "b" phase, whose goal line contains my confirmation.
+- **Retry budget:** a retry is one more full run of the "Done when" commands after a failed run. Each phase's **Max retries** line sets the maximum, and its goal line repeats it. A missing checkpoint item found by the read-only checks in 6b/7b costs no retry. If the budget runs out, stop: don't weaken, skip or delete a test to get green. Write `docs/phase-N-notes.md` with the failing output, what was tried, and the suspected cause, and say the phase is BLOCKED.
+
+## Baseline (2026-12-10, before Phase 1)
+
+All suites are green, so any red in a phase comes from that phase:
+- backend: `pytest -q` with `VICO_TEST_DATABASE=acp_test_db` gives 104 passed, 1 skipped. `ruff check .` is clean (`backend/ruff.toml` allows FastAPI's `Depends` defaults).
+- worker: 9 passed (command in CLAUDE.md).
+- frontend: `npm test` 58 passed, `npm run lint` and `npx tsc --noEmit` clean.
+- `docker compose up -d --scale worker=3` needs no compose changes (the worker has no `container_name` or ports).
+
+Production provider (decided 2026-12-10): **AWS S3 + CloudFront**. S3 sends upload events through SNS, which signs its messages, and CloudFront has native signed URLs. MinIO stays the local dev store.
+
+---
+
+## Phase 1 — Automated end-to-end pipeline test
+
+Closes the "automated integration coverage outstanding" notes in Iterations 2 and 3.
+
+**Scope**
+- Add an opt-in test, `backend/tests/e2e/test_media_pipeline.py`, gated on `VICO_TEST_E2E=1`. It follows the `VICO_TEST_STORAGE` pattern and runs against the real compose stack.
+- The test registers a client, creates a submission, calls `request-upload`, PUTs a tiny generated MP4 to the presigned URL, then waits up to 60 s for the asset to reach READY and the submission to update. It finishes by calling `/play` and fetching the signed playlist URL.
+- Add a negative case: upload a file that isn't a video and expect the asset to reach FAILED.
+- Write the test fixture with FFmpeg inside the worker container, or commit a tiny MP4 file of 10 KB or less. Don't add FFmpeg to the backend.
+
+**Out of scope:** CI wiring, and any changes to app code (unless the test finds a bug: fix it and explain the fix in the notes).
+
+**Max retries:** 4. This is the first live harness, and webhook, worker and polling timing can be flaky.
+
+**Done when:**
+- With `docker compose up -d` and uvicorn running, `$env:VICO_TEST_E2E='1'; .venv\Scripts\python.exe -m pytest tests/e2e -q` passes both cases.
+- The default `pytest -q` still passes, with the e2e tests skipped.
+
+**Review:** Is the test truly opt-in? Does it clean up its user and objects? Does the timeout fail with a clear message?
+
+---
+
+## Phase 2 — Dead-letter handling
+
+Iteration 5: "Validate RabbitMQ dead-letter handling".
+
+**Scope**
+- Read `worker/app/main.py`, `worker/app/processor.py`, `backend/app/consumers/media_status.py` and `backend/app/core/broker.py`.
+- Tests (in `worker/tests/` and backend unit tests) checking that:
+  - a malformed payload and a permanent processing error are both rejected without requeue and land on the DLX;
+  - a transient error retries with backoff and does not dead-letter on the first failure;
+  - a poison message in the backend status consumer reaches the DLQ.
+- Extend the Phase 1 e2e suite with a live check: publish garbage to `media.events`, then assert that it appears in `dlx.media.q`.
+- Add a short runbook section in `docs/ARCHITECTURE.md` §7: how to inspect the DLQ and how to requeue from it (with the RabbitMQ management UI or `rabbitmqadmin`, not new code).
+
+**Out of scope:** a DLQ replay service or an admin UI.
+
+**Max retries:** 3. Mostly unit tests, plus one live DLQ case.
+
+**Done when:**
+- The worker tests pass.
+- Backend `pytest -q` passes.
+- The live DLQ e2e case passes.
+
+**Review:** Can anything loop forever (requeue=True on permanent errors)? Is a failed asset marked FAILED before its message is dead-lettered?
+
+---
+
+## Phase 3 — Worker scaling and idempotency
+
+Iteration 5: "Validate worker scaling".
+
+**Scope**
+- E2E test: upload 3 or more clips at once and assert that they all reach READY. The worker logs should show more than one worker taking jobs.
+- Duplicate delivery: publishing the same `media.uploaded` twice must not corrupt derived output or regress the asset status. The test asserts this, relying on `_guarded_transition`. Fix the worker if its output paths aren't deterministic.
+
+**Out of scope:** autoscaling, Kubernetes.
+
+**Max retries:** 3. Live concurrency, but it builds on the Phase 1 harness.
+
+**Done when:**
+- The scaling e2e case passes with `--scale worker=3`.
+- The duplicate-delivery e2e case passes with `--scale worker=3`.
+- The worker tests pass.
+
+**Review:** Is `prefetch_count` still 1? Could two workers writing the same `derived/` key leave mixed output?
+
+---
+
+## Phase 4 — Health checks and stuck-job recovery
+
+Iteration 5: "Validate observability and failure recovery" (first half).
+
+**Scope**
+- Split `/health` into liveness and readiness: `/health` stays a cheap check, and a new `/health/ready` checks Postgres, Redis and RabbitMQ with short timeouts. Return 503 when a dependency is down, and don't leak details.
+- Add a worker healthcheck in compose (for example, the process is alive and connected to the broker). This uses no HTTP server, because the worker gets no endpoints.
+- Stuck assets: anything in UPLOADED/TRANSCODING longer than `MEDIA_STUCK_AFTER_SECONDS` gets marked FAILED with a reason. Use a guarded transition so the linked submission syncs, and emit the same SSE/chat events as a normal failure. Run the sweep as a periodic task in the backend lifespan, next to the consumer.
+- Tests: API tests for readiness, and a PostgreSQL integration test for the sweeper (compare timestamps in SQL).
+
+**Out of scope:** metrics and tracing (Phase 5), and automatic re-publishing of stuck jobs.
+
+**Max retries:** 4. The sweeper races with late events, and the integration DB tests are involved.
+
+**Done when:**
+- Backend `pytest -q` passes, including the integration tests with `VICO_TEST_DATABASE`.
+- Stopping Redis makes `/health/ready` return 503 (output pasted).
+- Starting Redis again brings back 200 (output pasted).
+
+**Review:** Does the sweeper race with a late `media.transcoded`? The guarded `WHERE status IN (...)` must make the late event a no-op, or the sweep must lose cleanly. Is the threshold longer than the worst-case transcode?
+
+---
+
+## Phase 5 — Logging and metrics
+
+Iteration 5: "Validate observability and failure recovery" (second half).
+
+**Scope**
+- Structured JSON logs in the backend and worker, using stdlib `logging` with a formatter rather than a new framework, unless one is already installed. Carry a request ID in the backend and the asset ID in the worker.
+- Make sure no log line contains a signed URL, token or storage key (signed URLs must never be logged). Add a unit test that scans captured logs from the playback and upload paths.
+- Metrics: only if an exporter is already a dependency. Otherwise, document the log fields to alert on (failed assets, DLQ depth, how long transcodes take) and skip adding a dependency.
+
+**Max retries:** 2. Local unit tests only.
+
+**Done when:**
+- All backend tests pass.
+- All worker tests pass.
+- `docker compose logs worker` shows JSON lines.
+
+**Review:** Is any secret or signed URL logged? Did the change add a dependency?
+
+---
+
+## Phase 6a — Storage lifecycle, S3 config and SNS webhook signatures (code)
+
+Iteration 5: "Validate storage lifecycle policies" and "Replace local MinIO configuration with production object storage", plus Iteration 2: "Verify webhook signatures". Phase 6a writes and tests the code; Phase 6b verifies it against real AWS.
+
+**Scope**
+- Lifecycle rules: expire orphaned `media/` objects whose PENDING upload never completed, and abort incomplete multipart uploads. Don't expire `derived/` output: it's needed for as long as the submission exists. Apply the rules to MinIO with `mc ilm` in the `minio_init` step. Put the matching S3 lifecycle configuration in `docs/aws/s3-lifecycle.json`.
+- Production config: `.env.production.example` for S3 (`S3_USE_PATH_STYLE=false`, region, no custom endpoint or the regional one). Document the bucket's Block Public Access setting, and the CORS rule for presigned PUT from the frontend origin. Change `StorageClient` only if S3 actually needs it.
+- SNS webhook: the bucket publishes `s3:ObjectCreated:*` for the `media/` prefix to an SNS topic with an HTTPS subscription to `/api/v1/webhooks/storage`. In `webhooks.py`:
+  - verify the SNS signature (SignatureVersion 2/SHA256; the cert URL must be `https://sns.<region>.amazonaws.com/...`; cache the cert);
+  - confirm `SubscriptionConfirmation` only for the configured `SNS_TOPIC_ARN`;
+  - unwrap `Notification.Message` into the existing S3 event parsing.
+  Keep MinIO's shared-token path for local dev, choosing the mode from the request (the `x-amz-sns-message-type` header).
+- Add `cryptography` to `backend/requirements.txt`. It's needed here and in Phase 7. No other new dependencies.
+- Tests: valid, tampered, wrong-topic, foreign-cert-host and missing-signature SNS messages; SNS unwrapping feeds `mark_uploaded`. MinIO token tests stay green.
+
+- Put every AWS policy the checkpoint needs as a file in `docs/aws/`: bucket policy, CORS, SNS topic access policy, and the IAM policy for the backend's and worker's keys (least privilege: only the bucket and the actions the code uses). Leave `<placeholders>` for account IDs and ARNs.
+
+**Out of scope:** creating any AWS resource (see the checkpoint). Don't tick §17 yet; 6b does.
+
+**Max retries:** 4. `mc ilm`, the SNS signature format and a new dependency are all new ground.
+
+**Done when:**
+- `mc ilm rule ls local/acp-media` shows the rules.
+- Backend `pytest -q` (with `VICO_TEST_DATABASE`) passes, including the new SNS tests.
+- `ruff check .` is clean.
+- Checkpoint 6 is written to `docs/phase-6-notes.md` and printed.
+
+### 🛑 Checkpoint 6 — you, in the AWS console (≈ 30 min)
+
+The agent writes this checklist into `docs/phase-6-notes.md`, filled in with the real file names, and stops. Do all of it, then run the Phase 6b goal line.
+
+1. Create the S3 bucket in your region, with Block Public Access fully on. Apply `docs/aws/s3-cors.json` and `docs/aws/s3-lifecycle.json`.
+2. Create an IAM user (or role) for the backend and the worker with `docs/aws/iam-policy.json`. Put its keys and the bucket name in `.env`, following `.env.production.example`.
+3. Make the local backend reachable over public HTTPS for SNS, for example `cloudflared tunnel --url http://localhost:8000` or `ngrok http 8000`.
+4. Create an SNS topic with `docs/aws/sns-topic-policy.json`, and set `SNS_TOPIC_ARN` in `.env`. Add an HTTPS subscription to `https://<tunnel>/api/v1/webhooks/storage`. With the backend running, the subscription should switch to **Confirmed**.
+5. Add a bucket event notification: `s3:ObjectCreated:*`, prefix `media/`, sent to that topic.
+
+**Review (6a):** Could a lifecycle rule delete live sources or derived output? Are the IAM and bucket policies least-privilege? Is the SNS cert-host check strict (no `startswith`-style bypass)?
+
+---
+
+## Phase 6b — Verify against real S3 + SNS (after Checkpoint 6)
+
+**Scope**
+- First, read-only checks that Checkpoint 6 is done. If the AWS CLI is configured, use `aws s3api get-public-access-block`, `get-bucket-cors`, `get-bucket-lifecycle-configuration`, `get-bucket-notification-configuration` and `aws sns list-subscriptions-by-topic`; otherwise ask me to paste their output. If anything is missing, stop and list what's missing. That costs no retry.
+- Run the Phase 1 e2e test against S3: switch `.env` to the S3 settings and point the worker at S3 too. The upload should reach READY through SNS. Fix only small config or code gaps.
+- Check privacy live: an anonymous GET on a real object returns 403, and a presigned URL expires.
+- Tick the Phase 6 items in §17 and switch `.env` back to MinIO when done.
+
+**Max retries:** 2. Failures here are usually AWS configuration, which needs you, not more retries.
+
+**Done when:**
+- The read-only AWS checks show Checkpoint 6 is done.
+- The e2e test passes against S3, with the upload reaching READY through SNS (output pasted).
+- An anonymous GET on a real object returns 403 (output pasted).
+- A presigned URL stops working after it expires (output pasted).
+- `.env` is back on MinIO.
+
+**Review (6b):** Did anything get changed in AWS by the agent? (It shouldn't have.) Is `.env` back on MinIO?
+
+---
+
+## Phase 7a — CloudFront delivery (code)
+
+Iteration 5: "Configure CDN delivery" and "Configure signed media access". Requires 6b to be done.
+
+**Scope**
+- Add optional settings: `CLOUDFRONT_DOMAIN`, `CLOUDFRONT_KEY_PAIR_ID` and `CLOUDFRONT_PRIVATE_KEY` (PEM from env or a secret file, never logged). When they're set, the playlist, thumbnail and segment redirect URLs are CloudFront signed URLs (canned policy, short expiry), built with `botocore.signers.CloudFrontSigner` and `cryptography`. When they're unset, keep today's S3 presigned behaviour, so local MinIO is unchanged.
+- Put the distribution setup in `docs/aws/`: the bucket policy that allows only this distribution through Origin Access Control, and the distribution settings (OAC, trusted key group, restricted viewer access, HTTPS only).
+- Keep the segment ticket flow unchanged. Only the redirect target changes.
+- Tests: unit tests for the CDN signer (expiry, path scoping) and an API test for the redirect target in both modes. Re-run the frontend playback tests.
+
+**Out of scope:** creating any AWS resource. Don't tick §17 yet; 7b does.
+
+**Max retries:** 3. The signer is new, and the backend, frontend and Playwright suites all have to pass.
+
+**Done when:**
+- Backend `pytest -q` passes.
+- `npm test` passes.
+- `npm run test:e2e` passes (Playwright needs `npm run dev` running).
+- Checkpoint 7 is written to `docs/phase-7-notes.md` and printed.
+
+### 🛑 Checkpoint 7 — you, in the AWS console (≈ 20 min)
+
+The agent writes this checklist into `docs/phase-7-notes.md` and stops. Do all of it, then run the Phase 7b goal line.
+
+1. Generate an RSA key pair locally (`openssl genrsa -out cf_private.pem 2048`, then `openssl rsa -pubout -in cf_private.pem -out cf_public.pem`). Upload the **public** key to CloudFront and add it to a new key group.
+2. Create a CloudFront distribution with the S3 bucket as its origin, using Origin Access Control and the settings in `docs/aws/`. Restrict viewer access to the key group.
+3. Replace the bucket policy with `docs/aws/s3-bucket-policy-cloudfront.json`, filled in.
+4. Put `CLOUDFRONT_DOMAIN`, `CLOUDFRONT_KEY_PAIR_ID` and the private key path in `.env`. Keep `cf_private.pem` out of git.
+
+**Review (7a):** Does a CloudFront-signed URL grant only one asset's paths, and does it expire? Is there any unsigned path from the CDN to the bucket? Is the private key ever logged?
+
+---
+
+## Phase 7b — Verify real CloudFront playback (after Checkpoint 7)
+
+**Scope**
+- First, read-only checks that Checkpoint 7 is done (`aws cloudfront get-distribution-config` and `aws s3api get-bucket-policy`, or ask me to paste them). If anything is missing, stop and list it. That costs no retry.
+- With `.env` on S3 + CloudFront, upload a clip end to end, call `/play`, and fetch the playlist, one segment and the thumbnail through CloudFront.
+- Check privacy live: an unsigned CloudFront URL returns 403, an expired signed URL returns 403, and a direct S3 GET returns 403.
+- Ask me to watch one video in the browser and confirm it plays. Wait for my answer.
+- Tick the Phase 7 items in §17, switch `.env` back to MinIO, and update "Next Step" to point at the backlog below. Iteration 5 is then complete.
+
+**Max retries:** 2. Same reason as 6b.
+
+**Done when:**
+- The read-only AWS checks show Checkpoint 7 is done.
+- The signed fetches of the playlist, one segment and the thumbnail through CloudFront succeed (output pasted).
+- An unsigned CloudFront URL returns 403 (output pasted).
+- An expired signed URL returns 403 (output pasted).
+- A direct S3 GET returns 403 (output pasted).
+- I've confirmed playback in the browser.
+- `.env` is back on MinIO.
+
+**Review (7b):** Same as 6b, plus: did I really confirm playback?
+
+---
+
+## Backlog (not on the roadmap; one phase each, any order)
+
+**Max retries:** 2 each, except B2 with 3 (it touches guarded state transitions).
+
+- **B1 — Chat pagination:** cursor pagination for `/conversations/{id}/messages` beyond 100 messages, plus "load older" in `ChatPanel`.
+- **B2 — Upload retry/reset:** let the owner reset a submission's FAILED or expired-PENDING source reservation and upload again, under a guarded transition.
+- **B3 — Trainer discovery:** a list of active trainers for clients, replacing the raw trainer UUID input.
+- **B4 — `submission_updated` SSE event:** reduces polling, as §9 suggests.
+- **B5 — Notification worker (`notify.events`):** a separate lightweight worker for "review ready" emails (§8.2).
+
+## Suggested `/goal` lines
+
+More retries go to phases with live-stack timing (broker, worker, polling) or with unknowns from an external provider. Fewer go to phases with unit tests only. Each line uses the phase's **Max retries**.
+
+Paste one line per run:
+
+```
+/goal Phase 1 of PLAN.md is done: its "Done when" commands pass with real output pasted, §17 is updated, and docs/phase-1-notes.md exists. Its Progress box in PLAN.md is ticked. Follow "Rules for every phase". Max 4 retries, then stop and report BLOCKED.
+/goal Phase 2 of PLAN.md is done: its "Done when" commands pass with real output pasted, §17 is updated, and docs/phase-2-notes.md exists. Its Progress box in PLAN.md is ticked. Follow "Rules for every phase". Max 3 retries, then stop and report BLOCKED.
+/goal Phase 3 of PLAN.md is done: its "Done when" commands pass with real output pasted, §17 is updated, and docs/phase-3-notes.md exists. Its Progress box in PLAN.md is ticked. Follow "Rules for every phase". Max 3 retries, then stop and report BLOCKED.
+/goal Phase 4 of PLAN.md is done: its "Done when" commands pass with real output pasted, §17 is updated, and docs/phase-4-notes.md exists. Its Progress box in PLAN.md is ticked. Follow "Rules for every phase". Max 4 retries, then stop and report BLOCKED.
+/goal Phase 5 of PLAN.md is done: its "Done when" commands pass with real output pasted, §17 is updated, and docs/phase-5-notes.md exists. Its Progress box in PLAN.md is ticked. Follow "Rules for every phase". Max 2 retries, then stop and report BLOCKED.
+/goal Phase 6a of PLAN.md is done: its "Done when" commands pass with real output pasted, and Checkpoint 6 is written to docs/phase-6-notes.md and printed. Then STOP and wait for me. Create no AWS resources. Its Progress box in PLAN.md is ticked. Follow "Rules for every phase". Max 4 retries, then stop and report BLOCKED.
+```
+🛑 Do Checkpoint 6 in the AWS console. Run the next line only when it's done:
+```
+/goal I confirm Checkpoint 6 is done. Phase 6b of PLAN.md is done: the read-only AWS checks pass, its "Done when" checks pass with real output pasted, §17 is updated, .env is back on MinIO, and docs/phase-6-notes.md is updated. If a checkpoint item is missing, stop and list it. Its Progress box in PLAN.md is ticked. Follow "Rules for every phase". Max 2 retries, then stop and report BLOCKED.
+/goal Phase 7a of PLAN.md is done: its "Done when" commands pass with real output pasted, and Checkpoint 7 is written to docs/phase-7-notes.md and printed. Then STOP and wait for me. Create no AWS resources. Its Progress box in PLAN.md is ticked. Follow "Rules for every phase". Max 3 retries, then stop and report BLOCKED.
+```
+🛑 Do Checkpoint 7 in the AWS console. Run the next line only when it's done:
+```
+/goal I confirm Checkpoint 7 is done. Phase 7b of PLAN.md is done: the read-only AWS checks pass, its "Done when" checks pass with real output pasted, I have confirmed browser playback, §17 is updated, .env is back on MinIO, and docs/phase-7-notes.md is updated. If a checkpoint item is missing, stop and list it. Its Progress box in PLAN.md is ticked. Follow "Rules for every phase". Max 2 retries, then stop and report BLOCKED.
+```
+
+For a backlog item, use the same line with "Backlog item B<n>" and its retry count. Review each phase (`git diff` plus the notes file), commit it, then start the next.
