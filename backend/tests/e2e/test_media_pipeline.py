@@ -7,6 +7,7 @@ database and bucket, then deletes its own users, rows and objects.
 
 import asyncio
 import os
+import subprocess
 import time
 import uuid
 from pathlib import Path
@@ -20,6 +21,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from app.core.config import settings
 from app.core.storage import S3StorageClient
 from app.models import Conversation, MediaAsset, Submission, User
+from app.schemas.events import MediaUploadedEvent, MediaUploadedPayload
 
 pytestmark = [
     pytest.mark.anyio,
@@ -32,6 +34,7 @@ pytestmark = [
 API = os.environ.get("VICO_E2E_API_URL", "http://localhost:8000").rstrip("/") + "/api/v1"
 TIMEOUT_SECONDS = 60
 VIDEO = Path(__file__).parent / "fixtures" / "tiny.mp4"
+COMPOSE_FILE = Path(__file__).resolve().parents[3] / "docker-compose.yaml"
 
 
 @pytest.fixture
@@ -186,6 +189,125 @@ async def test_non_video_upload_fails(stack):
     http, tokens, user_ids = stack
     submission_id = await _upload(http, tokens, user_ids, b"this is not a video\n" * 50)
     await _wait_for(http, tokens["CLIENT"], submission_id, "FAILED")
+
+
+def _worker_log_lines(needle: str) -> list[tuple[str, str]]:
+    """(container, line) for every worker log line containing `needle`."""
+    logs = subprocess.run(
+        ["docker", "compose", "-f", str(COMPOSE_FILE), "logs", "--no-color", "worker"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    return [
+        (prefix.strip(), line)
+        for prefix, _, line in (raw.partition("|") for raw in logs.splitlines())
+        if needle in line
+    ]
+
+
+async def _derived_etags(owner_id: uuid.UUID, asset_id: str) -> dict[str, str]:
+    storage = S3StorageClient()
+    etags = {}
+    async with storage._client(public=False) as s3:
+        pages = s3.get_paginator("list_objects_v2").paginate(
+            Bucket=settings.S3_MEDIA_BUCKET, Prefix=f"derived/{owner_id}/{asset_id}/"
+        )
+        async for page in pages:
+            for item in page.get("Contents", []):
+                etags[item["Key"]] = item["ETag"]
+    return etags
+
+
+async def _assert_ready(http, token: str, submission_id: str, asset_id: str) -> None:
+    response = await http.get(
+        f"{API}/submissions/{submission_id}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    seen = (body["status"], body["media_asset"]["id"], body["media_asset"]["status"])
+    assert seen == ("READY", asset_id, "READY"), f"status regressed: {seen}"
+
+
+async def test_concurrent_uploads_spread_across_workers(stack):
+    """Run with `docker compose up -d --scale worker=3`."""
+    http, tokens, user_ids = stack
+    clip = VIDEO.read_bytes()
+    submissions = await asyncio.gather(
+        *(_upload(http, tokens, user_ids, clip) for _ in range(3))
+    )
+    bodies = await asyncio.gather(
+        *(_wait_for(http, tokens["CLIENT"], s, "READY") for s in submissions)
+    )
+    workers = {
+        container
+        for body in bodies
+        for container, _ in _worker_log_lines(
+            f"Processing asset {body['media_asset']['id']}"
+        )
+    }
+    assert len(workers) > 1, (
+        f"All 3 jobs ran on {workers}; start the stack with "
+        "`docker compose up -d --scale worker=3`"
+    )
+
+
+async def test_duplicate_delivery_keeps_asset_ready(stack):
+    """The same media.uploaded delivered twice must not regress status or mix output."""
+    http, tokens, user_ids = stack
+    submission_id = await _upload(http, tokens, user_ids, VIDEO.read_bytes())
+    body = await _wait_for(http, tokens["CLIENT"], submission_id, "READY")
+    asset_id = body["media_asset"]["id"]
+    owner_id = user_ids[0]
+    before = await _derived_etags(owner_id, asset_id)
+    assert any(key.endswith("/hls/index.m3u8") for key in before), before
+
+    event = MediaUploadedEvent(
+        data=MediaUploadedPayload(
+            asset_id=asset_id,
+            owner_id=owner_id,
+            storage_key=f"media/{owner_id}/{asset_id}/source.mp4",
+            mime_type="video/mp4",
+            size_bytes=VIDEO.stat().st_size,
+        )
+    )
+    connection = await aio_pika.connect_robust(settings.RABBITMQ_URL)
+    async with connection:
+        channel = await connection.channel()
+        exchange = await channel.get_exchange(settings.MEDIA_EVENTS_EXCHANGE)
+        for _ in range(2):  # identical body and message id, as a broker redelivery would be
+            await exchange.publish(
+                aio_pika.Message(
+                    event.model_dump_json().encode(),
+                    content_type="application/json",
+                    message_id=str(event.event_id),
+                ),
+                routing_key="media.uploaded",
+            )
+
+    # Original run + 2 duplicates; the asset must read READY the whole time.
+    ready_line = f"Asset {asset_id} ready"
+    deadline = time.monotonic() + TIMEOUT_SECONDS
+    while len(_worker_log_lines(ready_line)) < 3:
+        assert time.monotonic() < deadline, (
+            f"Timed out after {TIMEOUT_SECONDS}s: duplicates of {asset_id} were not "
+            f"both reprocessed ({_worker_log_lines(asset_id)})"
+        )
+        await _assert_ready(http, tokens["CLIENT"], submission_id, asset_id)
+        await asyncio.sleep(0.5)
+    await asyncio.sleep(1)  # let the API consume the duplicates' last status events
+    await _assert_ready(http, tokens["CLIENT"], submission_id, asset_id)
+
+    # Deterministic keys and byte-identical encodes: same objects, same ETags.
+    assert await _derived_etags(owner_id, asset_id) == before
+    play = await http.get(
+        f"{API}/media/{asset_id}/play",
+        headers={"Authorization": f"Bearer {tokens['CLIENT']}"},
+    )
+    assert play.status_code == 200, play.text
+    playlist = await http.get(play.json()["playlist_url"])
+    assert playlist.status_code == 200 and playlist.text.startswith("#EXTM3U")
 
 
 async def test_garbage_events_land_in_dead_letter_queue():

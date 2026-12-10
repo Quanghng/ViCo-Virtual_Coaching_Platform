@@ -903,9 +903,9 @@ The following roadmap describes the recommended implementation order.
 ### Next Step
 
 Iteration 4 is complete, the automated end-to-end pipeline test is in place
-(PLAN.md Phase 1), and RabbitMQ dead-letter handling is validated (Phase 2). Next:
-worker scaling and idempotency (PLAN.md Phase 3), then the rest of Iteration 5 in
-PLAN.md order.
+(PLAN.md Phase 1), RabbitMQ dead-letter handling is validated (Phase 2), and worker
+scaling and duplicate delivery are validated (Phase 3). Next: health checks and
+stuck-job recovery (PLAN.md Phase 4), then the rest of Iteration 5 in PLAN.md order.
 
 ### Current Status (2026-12-10)
 
@@ -929,8 +929,10 @@ response and event schema (the uploader's own `UploadTicket.storage_key` is the
 only exception), and an opt-in live test (`VICO_TEST_STORAGE=1`) confirms the MinIO
 bucket refuses anonymous access and signed GET URLs expire.
 RabbitMQ dead-letter handling is validated: poison messages and failed jobs reach
-`dlx.media.q`, and §7 has the inspect/requeue runbook. The rest of Iteration 5
-remains outstanding.
+`dlx.media.q`, and §7 has the inspect/requeue runbook. Worker scaling is validated
+with `--scale worker=3` (concurrent uploads spread across workers; a duplicated
+`media.uploaded` leaves the asset READY and its byte-identical derived output
+unchanged). The rest of Iteration 5 remains outstanding.
 
 Checked implementation items below mean the code exists, not that the complete
 deployed flow has passed integration testing. Source inspection confirms the
@@ -1081,7 +1083,7 @@ the opt-in `backend/tests/e2e/test_media_pipeline.py`; retry/dead-letter and rea
 * [ ] Configure CDN delivery.
 * [ ] Configure signed media access.
 * [ ] Validate storage lifecycle policies.
-* [ ] Validate worker scaling.
+* [x] Validate worker scaling (live `test_concurrent_uploads_spread_across_workers` and `test_duplicate_delivery_keeps_asset_ready` with `--scale worker=3`; prefetch stays 1, derived keys are deterministic and encodes byte-identical, `_guarded_transition` ignores replays).
 * [x] Validate RabbitMQ dead-letter handling (malformed, permanent and retries-exhausted jobs are rejected into `dlx.media.q`, transient ones back off and retry; worker and consumer unit tests plus the live `test_garbage_events_land_in_dead_letter_queue`; runbook in §7).
 * [ ] Validate observability and failure recovery.
 

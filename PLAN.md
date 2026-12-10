@@ -10,7 +10,7 @@ Run them in order: later phases use the test harness and health checks from earl
 
 - [x] Phase 1 — Automated end-to-end pipeline test (done 2026-12-10)
 - [x] Phase 2 — Dead-letter handling (done 2026-12-10)
-- [ ] Phase 3 — Worker scaling and idempotency
+- [x] Phase 3 — Worker scaling and idempotency (done 2026-12-10)
 - [ ] Phase 4 — Health checks and stuck-job recovery
 - [ ] Phase 5 — Logging and metrics
 - [ ] Phase 6a — Storage lifecycle, S3 config and SNS webhook signatures (code)
