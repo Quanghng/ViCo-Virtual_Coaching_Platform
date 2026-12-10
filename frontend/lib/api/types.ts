@@ -105,8 +105,6 @@ export type MediaFailureReason =
 export interface MediaUpdatedData {
   asset_id: string;
   status: MediaAssetStatus;
-  playback_key: string | null;
-  thumbnail_key: string | null;
   duration_seconds: number | null;
   failure_reason: MediaFailureReason | null;
 }

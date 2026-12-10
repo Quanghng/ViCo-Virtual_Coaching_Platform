@@ -863,10 +863,9 @@ The following roadmap describes the recommended implementation order.
 
 ### Next Step
 
-Remaining Iteration 4 items: resource-level (participant vs non-participant)
-authorization tests for every media asset, submission, review and conversation
-endpoint against PostgreSQL, and storage-privacy verification (private buckets,
-signed-URL expiry, no key leakage in responses or events).
+Iteration 4 is complete. Iteration 5 starts with replacing local MinIO with
+production object storage (which also unblocks webhook signature verification
+from Iteration 2).
 
 ### Current Status (2026-12-10)
 
@@ -884,6 +883,11 @@ no pagination beyond the first 100 messages.
 For manual testing, the Account page (`/profile`) handles sign-up, sign-in, sign-out
 and shows the user ID, and an admin-only `GET /api/v1/users` backs the `/admin` user
 board. ADMIN accounts cannot be registered through the API; promote one in SQL.
+Storage privacy is verified: `media_updated` SSE events no longer carry
+`playback_key`/`thumbnail_key`, a unit test keeps storage keys out of every API
+response and event schema (the uploader's own `UploadTicket.storage_key` is the
+only exception), and an opt-in live test (`VICO_TEST_STORAGE=1`) confirms the MinIO
+bucket refuses anonymous access and signed GET URLs expire.
 Iteration 5 remains outstanding.
 
 Checked implementation items below mean the code exists, not that the complete
@@ -1020,8 +1024,8 @@ submission service/API tests.
 * [x] Implement secure media playback (backend contract and submission player implemented; live MinIO verification outstanding).
 * [x] Connect signed GET URL generation to an authorized playback API, including segment access.
 * [x] Block public `ADMIN` registration and add API regression tests (`backend/tests/api/test_auth_registration_api.py`).
-* [ ] Verify object storage remains private.
-* [ ] Verify authorization for every protected media asset.
+* [x] Verify object storage remains private (`backend/tests/integration/test_storage_privacy.py`, `backend/tests/unit/test_no_storage_key_leakage.py`).
+* [x] Verify authorization for every protected media asset (PostgreSQL integration tests cover owner/assigned-trainer/admin/outsider/inactive cases for playback, segments, uploads, submissions, reviews and conversations).
 * [x] Test trainer/client/admin authorization boundaries (route sweep: `backend/tests/api/test_authorization_boundaries_api.py` checks every non-public route rejects anonymous/invalid tokens, plus role gates; resource-level cases remain under "Verify authorization for every protected media asset").
 
 ---

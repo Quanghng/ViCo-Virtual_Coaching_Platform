@@ -143,8 +143,6 @@ export function MediaUploader({ submissionId, disabled = false }: { submissionId
           )}
           {status?.status === "READY" && (
             <div className="space-y-1 text-xs break-all text-gray-600">
-              <p>Playback: {status.playback_key}</p>
-              <p>Thumbnail: {status.thumbnail_key}</p>
               {status.duration_seconds !== null && (
                 <p>Duration: {status.duration_seconds.toFixed(1)}s</p>
               )}

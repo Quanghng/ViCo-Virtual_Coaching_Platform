@@ -4,10 +4,10 @@ import uuid
 from unittest.mock import AsyncMock
 
 import pytest
-from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.deps import get_realtime, get_storage
 from app.core.security import create_access_token
 from app.db.session import get_db
 from app.main import app
@@ -20,6 +20,8 @@ PUBLIC = {
     ("POST", "/api/v1/webhooks/storage"),
     ("GET", "/api/v1/realtime/stream"),
     ("GET", "/health"),
+    # Authenticated by a playback ticket; see test_segment_redirect_requires_valid_ticket.
+    ("GET", "/api/v1/media/{asset_id}/play/segments/{segment}"),
 }
 
 
@@ -39,17 +41,20 @@ def api():
     async def override_db():
         yield db
 
+    storage = AsyncMock()
     app.dependency_overrides[get_db] = override_db
+    app.dependency_overrides[get_storage] = lambda: storage
+    app.dependency_overrides[get_realtime] = lambda: AsyncMock()
     # No `with`: skips lifespan, so no broker/storage/redis is needed (401/403 happen first).
     yield TestClient(app), db
-    app.dependency_overrides.pop(get_db, None)
+    app.dependency_overrides.clear()
 
 
 def _routes():
-    for route in app.routes:
-        if isinstance(route, APIRoute):
-            for method in route.methods - {"HEAD", "OPTIONS"}:
-                yield method, route.path
+    # OpenAPI, not app.routes: FastAPI 0.141 nests included routers in private types.
+    for path, methods in app.openapi()["paths"].items():
+        for method in methods:
+            yield method.upper(), path
 
 
 def _fill(path):
@@ -58,12 +63,19 @@ def _fill(path):
         .replace("{conversation_id}", str(uuid.uuid4()))
 
 
-@pytest.mark.parametrize(("method", "path"), sorted(set(_routes()) - PUBLIC))
+ROUTES = sorted(set(_routes()) - PUBLIC)
+
+
+def test_sweep_sees_every_router():
+    assert len(ROUTES) >= 13
+    assert ("GET", "/api/v1/conversations/{conversation_id}/messages") in ROUTES
+
+
+@pytest.mark.parametrize(("method", "path"), ROUTES)
 def test_protected_routes_reject_anonymous_and_garbage_tokens(api, method, path):
     client, _ = api
     url = _fill(path)
-    # Segment redirects authenticate with a ticket query param, not a bearer token.
-    assert client.request(method, url).status_code in (401, 403, 422)
+    assert client.request(method, url).status_code == 401
     bad = client.request(method, url, headers={"Authorization": "Bearer not-a-jwt"})
     assert bad.status_code == 401
 
@@ -92,3 +104,14 @@ def test_inactive_user_is_rejected(api):
     user.is_active = False
     db.scalar.return_value = user
     assert client.get("/api/v1/users/me", headers=headers_for(user)).status_code == 403
+
+
+def test_segment_redirect_requires_valid_ticket(api):
+    client, _ = api
+    url = f"/api/v1/media/{uuid.uuid4()}/play/segments/seg_000.ts"
+    user = make_user(UserRole.ADMIN)
+    # A bearer token alone never grants a segment; only a playback ticket does.
+    assert client.get(url, headers=headers_for(user), follow_redirects=False).status_code == 422
+    response = client.get(f"{url}?ticket=forged", follow_redirects=False)
+    assert response.status_code == 401
+    assert "location" not in response.headers

@@ -23,8 +23,6 @@ class RealtimeTicket(BaseModel):
 class MediaUpdatedData(BaseModel):
     asset_id: uuid.UUID
     status: MediaAssetStatus
-    playback_key: str | None = None
-    thumbnail_key: str | None = None
     duration_seconds: float | None = None
     failure_reason: MediaFailureReason | None = None
 
@@ -52,8 +50,6 @@ def media_updated_event(asset: MediaAsset) -> ClientEvent:
         data=MediaUpdatedData(
             asset_id=asset.id,
             status=asset.status,
-            playback_key=asset.playback_key,
-            thumbnail_key=asset.thumbnail_key,
             duration_seconds=asset.duration_seconds,
             failure_reason=asset.failure_reason,
         ),

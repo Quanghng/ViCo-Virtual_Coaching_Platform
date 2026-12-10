@@ -30,5 +30,9 @@ backend environment; override `POSTGRES_HOST`/`POSTGRES_PORT` for the test proce
 if Docker is reachable through a different endpoint. When running inside the
 Compose network, use host `postgres` and port `5432`.
 
+`tests/integration/test_storage_privacy.py` runs against the configured object
+storage (local MinIO from Compose) and skips unless `VICO_TEST_STORAGE=1`. It checks
+that anonymous read/list/write is refused and that signed GET URLs work and expire.
+
 Drop the disposable database after verification. Development schema upgrades are
 separate from the test migration checks.
