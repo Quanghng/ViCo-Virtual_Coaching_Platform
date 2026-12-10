@@ -31,6 +31,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             <Link href="/submissions" className="text-lg font-semibold">ViCo</Link>
             <Link href="/submissions" className="hover:underline">Submissions</Link>
             <Link href="/upload" className="hover:underline">Standalone upload</Link>
+            <Link href="/admin" className="hover:underline">Users</Link>
             <Link href="/profile" className="hover:underline">Account</Link>
           </nav>
           {children}

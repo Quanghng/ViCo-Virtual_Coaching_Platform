@@ -1,6 +1,9 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import RequireRole, get_current_user
+from app.db.session import get_db
 from app.models.user import User, UserRole
 from app.schemas.auth import UserRead
 
@@ -21,3 +24,17 @@ async def trainer_only(
 ) -> User:
     """Example endpoint restricted to TRAINER (or ADMIN) roles."""
     return current_user
+
+
+@router.get("", response_model=list[UserRead])
+async def list_users(
+    _: User = Depends(RequireRole(UserRole.ADMIN)),
+    db: AsyncSession = Depends(get_db, scope="function"),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+) -> list[User]:
+    """Admin board: every account, oldest first."""
+    result = await db.scalars(
+        select(User).order_by(User.created_at, User.id).limit(limit).offset(offset)
+    )
+    return list(result)
