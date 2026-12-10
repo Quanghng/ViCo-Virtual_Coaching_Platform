@@ -76,7 +76,8 @@ class MediaStatusConsumer:
             try:
                 event = media_status_event_adapter.validate_json(message.body)
             except ValidationError:
-                logger.exception("Discarding malformed media status event")
+                logger.exception("Dead-lettering malformed media status event")
+                await message.reject(requeue=False)
                 return
 
             try:

@@ -58,7 +58,8 @@ class MediaWorker:
             try:
                 event = MediaUploadedEvent.model_validate_json(message.body)
             except ValidationError:
-                logger.exception("Discarding malformed media.uploaded event")
+                logger.exception("Dead-lettering malformed media.uploaded event")
+                await message.reject(requeue=False)
                 return
 
             payload = event.data
@@ -84,8 +85,9 @@ class MediaWorker:
                 logger.warning(
                     "Rejecting asset %s: %s", payload.asset_id, exc.reason.value
                 )
-                # Reported via media.failed; acking keeps the DLQ for real poison only.
+                # media.failed (publisher-confirmed) goes out before the dead-letter.
                 await self._fail(payload, exc.reason, exc.detail)
+                await message.reject(requeue=False)
                 return
             except TransientFailure as exc:
                 await self._handle_transient(message, event, attempt, str(exc))
@@ -97,6 +99,7 @@ class MediaWorker:
                     MediaFailureReason.TRANSCODE_FAILED,
                     f"Unexpected worker error: {type(exc).__name__}",
                 )
+                await message.reject(requeue=False)
                 return
 
             await self._publish(MediaTranscodedEvent(data=result))
@@ -117,7 +120,7 @@ class MediaWorker:
             await self._fail(
                 payload, MediaFailureReason.RETRIES_EXHAUSTED, detail[:512]
             )
-            await message.ack()
+            await message.reject(requeue=False)
             return
 
         # Sleeping in a prefetch=1 consumer is the backoff; never requeue in place.

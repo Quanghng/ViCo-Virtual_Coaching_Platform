@@ -11,6 +11,7 @@ import time
 import uuid
 from pathlib import Path
 
+import aio_pika
 import httpx
 import pytest
 from sqlalchemy import delete
@@ -185,3 +186,53 @@ async def test_non_video_upload_fails(stack):
     http, tokens, user_ids = stack
     submission_id = await _upload(http, tokens, user_ids, b"this is not a video\n" * 50)
     await _wait_for(http, tokens["CLIENT"], submission_id, "FAILED")
+
+
+async def test_garbage_events_land_in_dead_letter_queue():
+    """Poison on each consumer's queue is rejected without requeue into dlx.media.q."""
+    async with httpx.AsyncClient(timeout=5) as http:
+        try:
+            await http.get(API.removesuffix("/api/v1") + "/health")
+        except httpx.TransportError:
+            pytest.fail(f"API is not reachable at {API}; its status consumer is needed")
+
+    # routing key -> (consumer queue that must reject it, its dead-letter routing key)
+    expected = {
+        # The worker's queue; the backend has no setting for it.
+        "media.uploaded": ("media.transcode.q", "media.rejected"),
+        "media.failed": (settings.MEDIA_STATUS_QUEUE, "media.status.dead"),
+    }
+    ids = {f"e2e-garbage-{uuid.uuid4().hex}": key for key in expected}
+    found: dict[str, tuple[str, str]] = {}
+
+    connection = await aio_pika.connect_robust(settings.RABBITMQ_URL)
+    async with connection:
+        channel = await connection.channel()
+        exchange = await channel.get_exchange(settings.MEDIA_EVENTS_EXCHANGE)
+        for message_id, routing_key in ids.items():
+            await exchange.publish(
+                aio_pika.Message(b"\x00 not an event {", message_id=message_id),
+                routing_key=routing_key,
+            )
+
+        dlq = await channel.get_queue(settings.DEAD_LETTER_QUEUE)
+        deadline = time.monotonic() + TIMEOUT_SECONDS
+        while len(found) < len(ids) and time.monotonic() < deadline:
+            others = []
+            while (msg := await dlq.get(no_ack=False, fail=False)) is not None:
+                if msg.message_id in ids:
+                    death = msg.headers["x-death"][0]
+                    found[ids[msg.message_id]] = (death["queue"], msg.routing_key)
+                    await msg.ack()  # ours: remove it, leave everything else
+                else:
+                    others.append(msg)
+            for msg in others:
+                await msg.nack(requeue=True)
+            await asyncio.sleep(0.5)
+
+    missing = sorted(set(expected) - set(found))
+    assert not missing, (
+        f"Timed out after {TIMEOUT_SECONDS}s: garbage on {missing} never reached "
+        f"{settings.DEAD_LETTER_QUEUE}. Are the worker and the API consumer running?"
+    )
+    assert found == expected

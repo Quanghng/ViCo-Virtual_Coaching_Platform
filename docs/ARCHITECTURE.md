@@ -485,6 +485,45 @@ notification.push
 
 Dead-letter exchange for failed or rejected jobs.
 
+Both consumer queues dead-letter into `dlx.events`, and `dlx.media.q` (bound `media.#`)
+collects them:
+
+| Source queue | Dead-letter routing key | What lands there |
+| --- | --- | --- |
+| `media.transcode.q` (worker) | `media.rejected` | malformed `media.uploaded`; permanent or unexpected processing errors and exhausted retries, each **after** a publisher-confirmed `media.failed` |
+| `media.status.q` (API) | `media.status.dead` | malformed status events; unhandled errors while applying one |
+
+Transient worker errors are not dead-lettered on the first failure: the worker sleeps
+`min(2**attempt, 30)` s, republishes with `x-attempt + 1` and acks, up to
+`WORKER_MAX_ATTEMPTS`. A lost DB connection in the API consumer requeues (`nack`,
+1 s delay) instead, so that loop runs only while the database is down.
+
+### Dead-letter runbook
+
+Inspect without consuming (messages go back to the queue):
+
+```powershell
+docker exec acp_rabbitmq sh -c 'rabbitmqadmin -u "$RABBITMQ_DEFAULT_USER" -p "$RABBITMQ_DEFAULT_PASS" get queue=dlx.media.q ackmode=ack_requeue_true count=20'
+```
+
+Or in the management UI (http://localhost:15672) go to Queues → `dlx.media.q` → **Get messages**
+with "Nack message requeue true". The `x-death` header names the source queue and
+the reason (`rejected`).
+
+Requeue only after fixing the cause. FAILED is terminal (`mark_failed` and the other
+guards never leave it), so replaying a `media.uploaded` for an asset that already
+failed re-runs the worker but cannot revive the asset. The client must upload again.
+Replaying a `media.status.dead` event does apply, as long as the asset is still in
+the matching state. To move messages back, enable the shovel plugins once:
+
+```powershell
+docker exec acp_rabbitmq rabbitmq-plugins enable rabbitmq_shovel rabbitmq_shovel_management
+```
+
+Then on the `dlx.media.q` page, **Move messages** to the source queue from `x-death`
+(`media.transcode.q` or `media.status.q`). To drop everything:
+`docker exec acp_rabbitmq rabbitmqctl purge_queue dlx.media.q`.
+
 ---
 
 # 8. Worker Architecture
@@ -863,9 +902,10 @@ The following roadmap describes the recommended implementation order.
 
 ### Next Step
 
-Iteration 4 is complete, and the automated end-to-end pipeline test is in place
-(PLAN.md Phase 1). Next: validate RabbitMQ dead-letter handling (PLAN.md Phase 2),
-then the rest of Iteration 5 in PLAN.md order.
+Iteration 4 is complete, the automated end-to-end pipeline test is in place
+(PLAN.md Phase 1), and RabbitMQ dead-letter handling is validated (Phase 2). Next:
+worker scaling and idempotency (PLAN.md Phase 3), then the rest of Iteration 5 in
+PLAN.md order.
 
 ### Current Status (2026-12-10)
 
@@ -888,7 +928,9 @@ Storage privacy is verified: `media_updated` SSE events no longer carry
 response and event schema (the uploader's own `UploadTicket.storage_key` is the
 only exception), and an opt-in live test (`VICO_TEST_STORAGE=1`) confirms the MinIO
 bucket refuses anonymous access and signed GET URLs expire.
-Iteration 5 remains outstanding.
+RabbitMQ dead-letter handling is validated: poison messages and failed jobs reach
+`dlx.media.q`, and §7 has the inspect/requeue runbook. The rest of Iteration 5
+remains outstanding.
 
 Checked implementation items below mean the code exists, not that the complete
 deployed flow has passed integration testing. Source inspection confirms the
@@ -1040,7 +1082,7 @@ the opt-in `backend/tests/e2e/test_media_pipeline.py`; retry/dead-letter and rea
 * [ ] Configure signed media access.
 * [ ] Validate storage lifecycle policies.
 * [ ] Validate worker scaling.
-* [ ] Validate RabbitMQ dead-letter handling.
+* [x] Validate RabbitMQ dead-letter handling (malformed, permanent and retries-exhausted jobs are rejected into `dlx.media.q`, transient ones back off and retry; worker and consumer unit tests plus the live `test_garbage_events_land_in_dead_letter_queue`; runbook in §7).
 * [ ] Validate observability and failure recovery.
 
 ---

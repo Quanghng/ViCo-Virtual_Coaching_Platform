@@ -3,6 +3,7 @@ import uuid
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock
 
+import pytest
 from sqlalchemy.exc import OperationalError
 
 from app.consumers import media_status
@@ -19,6 +20,9 @@ class FakeMessage:
 
     async def nack(self, requeue: bool) -> None:
         self.outcome = f"nack(requeue={requeue})"
+
+    async def reject(self, requeue: bool) -> None:
+        self.outcome = f"reject(requeue={requeue})"
 
     @asynccontextmanager
     async def process(self, requeue: bool, ignore_processed: bool = False):
@@ -56,7 +60,23 @@ def test_db_outage_requeues_instead_of_dead_lettering(monkeypatch):
     realtime.publish.assert_not_awaited()
 
 
-def test_malformed_event_is_acked_and_dropped():
-    message = FakeMessage(b"{not json")
-    asyncio.run(MediaStatusConsumer(AsyncMock(), AsyncMock())._on_message(message))
-    assert message.outcome == "ack"
+def test_poison_message_is_dead_lettered():
+    for body in (b"{not json", b'{"event_type": "media.failed", "data": {}}'):
+        message = FakeMessage(body)
+        asyncio.run(MediaStatusConsumer(AsyncMock(), AsyncMock())._on_message(message))
+        assert message.outcome == "reject(requeue=False)"
+
+
+def test_unhandled_apply_error_is_dead_lettered(monkeypatch):
+    class BrokenSession:
+        async def __aenter__(self):
+            raise ValueError("bug in apply")
+
+        async def __aexit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(media_status, "AsyncSessionLocal", BrokenSession)
+    message = FakeMessage(event_body())
+    with pytest.raises(ValueError):
+        asyncio.run(MediaStatusConsumer(AsyncMock(), AsyncMock())._on_message(message))
+    assert message.outcome == "reject(requeue=False)"
