@@ -910,18 +910,14 @@ The following roadmap describes the recommended implementation order.
 
 ### Next Step
 
-Iteration 4 is complete, the automated end-to-end pipeline test is in place
-(PLAN.md Phase 1), RabbitMQ dead-letter handling is validated (Phase 2), and worker
-scaling and duplicate delivery are validated (Phase 3), and health checks and
-stuck-job recovery are in place (Phase 4), and structured logging is in place
-(Phase 5). Next: storage lifecycle, S3 config and SNS signatures (PLAN.md
-Phase 6a), then the rest of Iteration 5 in PLAN.md order.
+Iterations 1-4 and PLAN.md Phases 1-6 are complete: the pipeline is verified against
+real Amazon S3 and SNS. Next: CloudFront delivery code (PLAN.md Phase 7a), then its
+live verification (Phase 7b), which completes Iteration 5.
 
-### Current Status (2026-12-10)
+### Current Status (2026-12-19)
 
 The foundation and the initial Submission backend are implemented, including
-per-user upload quota enforcement. Iteration 2 still needs webhook signature
-verification (blocked on MinIO), while most of Iteration 3 has been implemented ahead of it. The current
+per-user upload quota enforcement. The current
 UI supports submission creation, linked uploads, role-scoped lists, and persisted
 detail/status recovery alongside standalone uploads. Iteration 4 has an authorized
 playback API with signed playlist/thumbnail URLs and ticket-gated segment redirects,
@@ -947,7 +943,12 @@ down, verified live by stopping Redis), the worker has a compose healthcheck, an
 backend sweeper marks assets stuck in UPLOADED (default 6 h, includes queue wait) or
 TRANSCODING (default 45 min) FAILED with reason `PROCESSING_TIMEOUT` and the usual chat
 and SSE events.
-Logging, metrics and the rest of Iteration 5 remain outstanding.
+Structured logging is in place. Production storage is verified on real S3 (2026-12-19):
+uploads reach READY through S3 -> SNS -> the signature-checked webhook, the bucket refuses
+anonymous access, signed URLs expire, and a clip was played in a browser. Local development
+stays on MinIO; `docker-compose.s3.yaml` plus `.env.s3.local` switch the stack to S3. The
+lifecycle rule expiring `media/` objects tagged `vico-orphan=true` is installed but matches
+nothing, because no code sets that tag yet. CloudFront delivery remains outstanding.
 
 Checked implementation items below mean the code exists, not that the complete
 deployed flow has passed integration testing. Source inspection confirms the
@@ -1008,8 +1009,8 @@ do not fall back to native HLS, which cannot consume this segment contract.
 Frontend tests cover ticket renewal, stale responses, cleanup, access errors and
 ready-only rendering. Desktop/mobile browser tests decode synthetic HLS media from
 a local HTTP fixture server through mocked API redirects and verify seeking,
-renewal and credential separation. Live browser/MinIO playback, deployed CORS and
-authorization verification remain outstanding.
+renewal and credential separation. Live browser playback and bucket CORS were verified
+manually against S3 from a local frontend; a deployed frontend origin is still untested.
 
 ## Iteration 1 — Foundation
 
@@ -1036,15 +1037,15 @@ No media processing is introduced during this iteration.
 * [x] Implement presigned upload URL generation.
 * [x] Implement storage webhook handling.
 * [x] Implement MinIO webhook shared-token authentication.
-* [ ] Verify webhook signatures (blocked: MinIO notifications carry only the shared token; revisit with the production storage provider in Iteration 5).
+* [x] Verify webhook signatures (SNS SignatureVersion 2, verified live with S3; MinIO notifications carry only the shared token and stay local-only).
 * [x] Enforce per-user upload quota (`USER_STORAGE_QUOTA_BYTES`; PostgreSQL integration test covers concurrency and expiry).
 * [x] Implement upload status transitions.
 * [x] Implement `useMediaUpload()`.
 * [x] Implement upload progress UI.
 * [x] Verify that media bytes never pass through FastAPI (source inspection, plus the opt-in live test `backend/tests/e2e/test_media_pipeline.py`).
 
-The webhook currently compares a shared bearer/header token using
-`hmac.compare_digest`; it does not verify a cryptographic payload signature.
+SNS messages are verified cryptographically (signature and topic ARN). MinIO has no
+payload signature, so locally the webhook compares a shared token with `hmac.compare_digest`.
 
 Upload quota: `request-upload` returns `413` when the user's non-failed assets plus
 the new file would exceed `USER_STORAGE_QUOTA_BYTES` (default 1 GiB). PENDING
@@ -1094,10 +1095,10 @@ the opt-in `backend/tests/e2e/test_media_pipeline.py`; retry/dead-letter and rea
 
 ## Iteration 5 — Production Storage & Delivery
 
-* [ ] Replace local MinIO configuration with production object storage.
+* [x] Replace local MinIO configuration with production object storage (S3 + SNS verified live with the e2e and storage privacy tests; MinIO stays the local store).
 * [ ] Configure CDN delivery.
 * [ ] Configure signed media access.
-* [ ] Validate storage lifecycle policies.
+* [x] Validate storage lifecycle policies (rules installed on S3 and MinIO, `derived/` never matched; the `vico-orphan` expiry is inert until code sets the tag).
 * [x] Validate worker scaling (live `test_concurrent_uploads_spread_across_workers` and `test_duplicate_delivery_keeps_asset_ready` with `--scale worker=3`; prefetch stays 1, derived keys are deterministic and encodes byte-identical, `_guarded_transition` ignores replays).
 * [x] Validate RabbitMQ dead-letter handling (malformed, permanent and retries-exhausted jobs are rejected into `dlx.media.q`, transient ones back off and retry; worker and consumer unit tests plus the live `test_garbage_events_land_in_dead_letter_queue`; runbook in §7).
 * [x] Validate failure recovery (`/health` liveness and `/health/ready` readiness over Postgres/Redis/RabbitMQ returning 503 without details, verified live by stopping Redis; worker compose healthcheck on a broker-gated heartbeat file; a lifespan sweeper fails UPLOADED/TRANSCODING assets idle past `MEDIA_STUCK_UPLOADED_AFTER_SECONDS`/`MEDIA_STUCK_TRANSCODING_AFTER_SECONDS` with reason `PROCESSING_TIMEOUT` under a guarded transition, covered by `test_sweeper_fails_stuck_media_and_loses_to_late_events`).

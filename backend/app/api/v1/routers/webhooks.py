@@ -48,7 +48,7 @@ def _extract_keys(payload: dict[str, Any]) -> list[str]:
     keys: list[str] = []
     for record in payload.get("Records", []):
         event_name = record.get("eventName", "")
-        if not event_name.startswith("s3:ObjectCreated"):
+        if not event_name.removeprefix("s3:").startswith("ObjectCreated"):
             continue
         raw_key = record.get("s3", {}).get("object", {}).get("key")
         if raw_key:

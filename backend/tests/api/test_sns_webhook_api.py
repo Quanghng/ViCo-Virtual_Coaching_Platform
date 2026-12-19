@@ -53,7 +53,8 @@ def signed(msg_type="Notification", topic=TOPIC, key=KEY, **overrides):
         "SigningCertURL": CERT_URL,
     }
     if msg_type == "Notification":
-        record = {"eventName": "s3:ObjectCreated:Put", "s3": {"object": {"key": key}}}
+        # AWS omits the "s3:" prefix that MinIO adds.
+        record = {"eventName": "ObjectCreated:Put", "s3": {"object": {"key": key}}}
         msg["Message"] = json.dumps({"Records": [record]})
     else:
         msg.update(Message="confirm", Token="t", SubscribeURL="https://sns.eu-west-1.amazonaws.com/?x=1")
