@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import Field, computed_field
+from pydantic import Field, SecretStr, computed_field
 from pydantic_core import MultiHostUrl
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -67,6 +67,12 @@ class Settings(BaseSettings):
     S3_SECRET_ACCESS_KEY: str = "acp_minio_password"
     S3_MEDIA_BUCKET: str = "acp-media"
     S3_USE_PATH_STYLE: bool = True
+
+    # CloudFront playback (optional; set all three or none). Unset = presigned S3/MinIO GETs.
+    CLOUDFRONT_DOMAIN: str = ""
+    CLOUDFRONT_KEY_PAIR_ID: str = ""
+    # PEM text, or the path of a PEM file.
+    CLOUDFRONT_PRIVATE_KEY: SecretStr = SecretStr("")
 
     # Presigned upload constraints
     PRESIGNED_UPLOAD_EXPIRE_SECONDS: int = 900

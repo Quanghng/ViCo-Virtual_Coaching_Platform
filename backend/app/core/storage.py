@@ -6,6 +6,7 @@ import aioboto3
 from botocore.client import Config
 from botocore.exceptions import ClientError
 
+from app.core.cdn import signer_from_settings
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
@@ -36,6 +37,7 @@ class S3StorageClient:
     def __init__(self) -> None:
         self._session = aioboto3.Session()
         self._bucket = settings.S3_MEDIA_BUCKET
+        self._cdn = signer_from_settings()
         addressing = "path" if settings.S3_USE_PATH_STYLE else "auto"
         self._config = Config(
             signature_version="s3v4",
@@ -78,6 +80,8 @@ class S3StorageClient:
             )
 
     async def create_presigned_get(self, key: str, expires_in: int) -> str:
+        if self._cdn:
+            return self._cdn.signed_url(key, expires_in)
         async with self._client(public=True) as client:
             return await client.generate_presigned_url(
                 "get_object",

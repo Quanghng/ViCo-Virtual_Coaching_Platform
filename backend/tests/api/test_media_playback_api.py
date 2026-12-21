@@ -5,15 +5,18 @@ from unittest.mock import AsyncMock
 
 import jwt
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_storage
 from app.api.v1.routers.media import router
 from app.core.config import settings
 from app.core.security import create_access_token
-from app.core.storage import StorageClient
+from app.core.storage import S3StorageClient, StorageClient
 from app.db.session import get_db
 from app.models.media_asset import MediaAsset, MediaAssetStatus
 from app.models.submission import Submission
@@ -294,3 +297,32 @@ def test_ticket_expiring_during_authorization_is_not_signed(playback_api, monkey
     )
     assert response.status_code == 401
     storage.create_presigned_get.assert_not_awaited()
+
+
+@pytest.mark.parametrize("cdn", [False, True])
+def test_segment_redirect_target_per_delivery_mode(playback_api, monkeypatch, cdn):
+    client, _, _, asset, owner, *_ = playback_api
+    pem = rsa.generate_private_key(public_exponent=65537, key_size=2048).private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    )
+    monkeypatch.setattr(settings, "CLOUDFRONT_DOMAIN", "d1.cloudfront.net" if cdn else "")
+    monkeypatch.setattr(settings, "CLOUDFRONT_KEY_PAIR_ID", "KTEST" if cdn else "")
+    monkeypatch.setattr(
+        settings, "CLOUDFRONT_PRIVATE_KEY", SecretStr(pem.decode() if cdn else "")
+    )
+    storage = S3StorageClient()
+    client.app.dependency_overrides[get_storage] = lambda: storage
+    ticket = client.get(f"/api/v1/media/{asset.id}/play", headers=authorization(owner)).json()
+    segment = client.get(
+        ticket["segment_url_template"].replace("%7Bsegment%7D", "seg_000.ts").replace(
+            "{segment}", "seg_000.ts"
+        ),
+        follow_redirects=False,
+    )
+    assert segment.status_code == 307, segment.text
+    for url in (ticket["playlist_url"], ticket["thumbnail_url"], segment.headers["location"]):
+        assert url.startswith("https://d1.cloudfront.net/derived/") is cdn
+        assert ("Key-Pair-Id=KTEST" in url) is cdn
+        assert ("X-Amz-Signature=" in url) is not cdn
