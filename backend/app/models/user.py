@@ -3,7 +3,7 @@ import uuid
 from typing import TYPE_CHECKING
 
 from sqlalchemy import Enum as SAEnum
-from sqlalchemy import String
+from sqlalchemy import Index, String, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -29,12 +29,8 @@ class User(Base, TimestampMixin):
         primary_key=True,
         default=uuid.uuid4,
     )
-    email: Mapped[str] = mapped_column(
-        String(320),
-        unique=True,
-        index=True,
-        nullable=False,
-    )
+    # Stored as typed; always compare with func.lower() on both sides.
+    email: Mapped[str] = mapped_column(String(320), nullable=False)
     hashed_password: Mapped[str] = mapped_column(String(255), nullable=False)
     full_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     role: Mapped[UserRole] = mapped_column(
@@ -43,6 +39,8 @@ class User(Base, TimestampMixin):
         nullable=False,
     )
     is_active: Mapped[bool] = mapped_column(default=True, nullable=False)
+
+    __table_args__ = (Index("ix_users_email_lower", func.lower(email), unique=True),)
 
     client_submissions: Mapped[list["Submission"]] = relationship(
         back_populates="client", foreign_keys="Submission.client_id", passive_deletes="all"

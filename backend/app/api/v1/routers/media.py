@@ -1,11 +1,18 @@
 import uuid
 from typing import Annotated
 
+import redis.asyncio as redis
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import RequireRole, get_current_user, get_storage
+from app.api.deps import (
+    RequireRole,
+    enforce_rate_limit,
+    get_current_user,
+    get_redis,
+    get_storage,
+)
 from app.core.config import settings
 from app.core.storage import StorageClient
 from app.db.session import get_db
@@ -14,6 +21,8 @@ from app.schemas.media import PlaybackTicket, UploadRequest, UploadTicket
 from app.services import media_service, playback_service, submission_service
 
 router = APIRouter(prefix="/media", tags=["media"])
+
+_UPLOAD_WINDOW_SECONDS = 60 * 60
 
 
 @router.post(
@@ -26,11 +35,18 @@ async def request_upload(
     current_user: User = Depends(RequireRole(UserRole.CLIENT, UserRole.ADMIN)),
     db: AsyncSession = Depends(get_db, scope="function"),
     storage: StorageClient = Depends(get_storage),
+    limiter: redis.Redis = Depends(get_redis),
 ) -> UploadTicket:
     """Create a PENDING MediaAsset and return a presigned PUT URL.
 
     The browser uploads bytes directly to storage; media never transits FastAPI.
     """
+    await enforce_rate_limit(
+        limiter,
+        f"upload:{current_user.id}",
+        settings.RATE_LIMIT_UPLOADS_PER_USER,
+        _UPLOAD_WINDOW_SECONDS,
+    )
     if not any(
         payload.mime_type.startswith(prefix)
         for prefix in settings.ALLOWED_UPLOAD_MIME_PREFIXES

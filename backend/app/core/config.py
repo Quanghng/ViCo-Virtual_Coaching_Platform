@@ -1,19 +1,44 @@
 from functools import lru_cache
+from ipaddress import ip_network
+from typing import Literal, Self
+from urllib.parse import urlsplit
 
-from pydantic import Field, SecretStr, computed_field
+from pydantic import Field, SecretStr, computed_field, model_validator
 from pydantic_core import MultiHostUrl
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Defaults below are public, and so is the JWT secret shown in README.md.
+_SECRET_FIELDS = (
+    "POSTGRES_PASSWORD",
+    "RABBITMQ_DEFAULT_PASS",
+    "REDIS_PASSWORD",
+    "S3_SECRET_ACCESS_KEY",
+    "JWT_SECRET_KEY",
+    "STORAGE_WEBHOOK_TOKEN",
+)
+
+
+def _is_proxy_address(value: str) -> bool:
+    """A specific IP or CIDR: not a hostname, a wildcard or a catch-all network."""
+    try:
+        return ip_network(value.strip()).prefixlen > 0
+    except ValueError:
+        return False
 
 
 class Settings(BaseSettings):
     """Application settings loaded from environment / root .env file."""
 
+    # "production" turns the API docs off and refuses to start with unsafe settings.
+    APP_ENV: Literal["development", "production"] = "development"
     LOG_LEVEL: str = "INFO"
 
     model_config = SettingsConfigDict(
         env_file="../.env",
         env_file_encoding="utf-8",
         extra="ignore",
+        # Startup errors are logged; they must not print the settings themselves.
+        hide_input_in_errors=True,
     )
 
     # PostgreSQL
@@ -35,6 +60,17 @@ class Settings(BaseSettings):
 
     # CORS (allowed browser origins for the frontend)
     CORS_ORIGINS: list[str] = ["http://localhost:3000"]
+
+    # Comma-separated IPs or CIDRs of our reverse proxy. X-Forwarded-For from anyone else is ignored.
+    TRUSTED_PROXY_IPS: str = ""
+
+    # Rate limits (counted in Redis; 429 with Retry-After when exceeded)
+    RATE_LIMIT_LOGIN_PER_IP: int = Field(default=30, ge=1)  # per 15 minutes
+    # Per 15 minutes, over all IPs. Keep it above twice the per-IP limit, or one
+    # attacker's IP could lock somebody else out of their account.
+    RATE_LIMIT_LOGIN_PER_EMAIL: int = Field(default=70, ge=1)
+    RATE_LIMIT_REGISTER_PER_IP: int = Field(default=20, ge=1)  # per hour
+    RATE_LIMIT_UPLOADS_PER_USER: int = Field(default=30, ge=1)  # per hour
 
     # RabbitMQ / aio-pika
     RABBITMQ_DEFAULT_USER: str = "acp_rabbit_user"
@@ -92,6 +128,30 @@ class Settings(BaseSettings):
     STORAGE_WEBHOOK_TOKEN: str = Field(min_length=32)
     # Production: the SNS topic S3 publishes to. Empty disables the SNS path.
     SNS_TOPIC_ARN: str = ""
+
+    @model_validator(mode="after")
+    def _refuse_unsafe_production(self) -> Self:
+        if self.APP_ENV != "production":
+            return self
+        problems = [
+            f"{name} is empty or an example value"
+            for name in _SECRET_FIELDS
+            if not (value := getattr(self, name))
+            or value == type(self).model_fields[name].default
+            or "change-me" in value
+        ]
+        for origin in self.CORS_ORIGINS:
+            host = urlsplit(origin).hostname or ""
+            if origin == "*" or host in ("localhost", "127.0.0.1", "::1", "0.0.0.0"):
+                problems.append(f"CORS_ORIGINS must not allow {origin}")
+        if not all(map(_is_proxy_address, self.TRUSTED_PROXY_IPS.split(","))):
+            problems.append(
+                "TRUSTED_PROXY_IPS must list the reverse proxy's IPs or CIDRs "
+                "(without it every visitor shares one rate limit)"
+            )
+        if problems:
+            raise ValueError("Unsafe production settings: " + "; ".join(problems))
+        return self
 
     @computed_field  # type: ignore[prop-decorator]
     @property

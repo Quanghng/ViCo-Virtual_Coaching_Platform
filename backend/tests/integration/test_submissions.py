@@ -14,7 +14,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.api.deps import get_realtime, get_storage
+from app.api.deps import get_realtime, get_redis, get_storage
 from app.api.v1.api import api_router
 from app.consumers.stuck_sweeper import sweep_once
 from app.core.config import settings
@@ -74,7 +74,7 @@ def database_url():
 
 
 @pytest.fixture
-async def submission_api(database_url):
+async def submission_api(database_url, fake_redis):
     engine = create_async_engine(database_url)
     sessions = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
     try:
@@ -120,6 +120,7 @@ async def submission_api(database_url):
         app.dependency_overrides[get_db] = override_db
         app.dependency_overrides[get_storage] = lambda: storage
         app.dependency_overrides[get_realtime] = lambda: AsyncMock()
+        app.dependency_overrides[get_redis] = lambda: fake_redis
         async with AsyncClient(
             transport=ASGITransport(app=app, raise_app_exceptions=False),
             base_url="http://test",

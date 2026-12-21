@@ -30,6 +30,9 @@ backend environment; override `POSTGRES_HOST`/`POSTGRES_PORT` for the test proce
 if Docker is reachable through a different endpoint. When running inside the
 Compose network, use host `postgres` and port `5432`.
 
+`tests/integration/test_safe_signup.py` uses the same database, plus the configured Redis
+for the rate-limit counters (random `ratelimit:test:*` keys that expire in seconds).
+
 `tests/integration/test_storage_privacy.py` runs against the configured object
 storage (local MinIO from Compose) and skips unless `VICO_TEST_STORAGE=1`. It checks
 that anonymous read/list/write is refused and that signed GET URLs work and expire.
@@ -37,7 +40,8 @@ that anonymous read/list/write is refused and that signed GET URLs work and expi
 `tests/e2e/test_media_pipeline.py` drives the whole upload → webhook → worker →
 playback pipeline and skips unless `VICO_TEST_E2E=1`. It needs `docker compose up -d`
 and the API running (`VICO_E2E_API_URL`, default `http://localhost:8000`). It uses the
-dev database and bucket and deletes the users, rows and objects it creates.
+dev database and bucket and deletes the users, rows and objects it creates. It also clears
+the `ratelimit:*` counters in Redis, so repeated runs do not hit the sign-up limits.
 `fixtures/tiny.mp4` (2 KB) was generated with FFmpeg inside the worker container.
 
 Drop the disposable database after verification. Development schema upgrades are

@@ -2,11 +2,13 @@ import uuid
 from collections.abc import Awaitable, Callable
 
 import jwt
+import redis.asyncio as redis
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import rate_limit
 from app.core.broker import RabbitMQBroker
 from app.core.config import settings
 from app.core.realtime import RealtimePublisher
@@ -31,6 +33,24 @@ def get_storage(request: Request) -> StorageClient:
 def get_realtime(request: Request) -> RealtimePublisher:
     """Return the Redis realtime publisher stored on app state during startup."""
     return request.app.state.realtime
+
+
+def get_redis(realtime: RealtimePublisher = Depends(get_realtime)) -> redis.Redis:
+    """Return the shared Redis client owned by the realtime publisher."""
+    return realtime.client
+
+
+async def enforce_rate_limit(
+    client: redis.Redis, key: str, limit: int, window_seconds: int
+) -> None:
+    """Count one attempt and raise 429 with Retry-After once over the limit."""
+    retry_after = await rate_limit.hit(client, key, limit, window_seconds)
+    if retry_after is not None:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many requests",
+            headers={"Retry-After": str(retry_after)},
+        )
 
 
 _credentials_exc = HTTPException(

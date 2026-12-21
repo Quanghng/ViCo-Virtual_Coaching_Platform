@@ -4,6 +4,7 @@ import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/r
 import { isAxiosError } from "axios";
 
 import { apiClient } from "@/lib/api/client";
+import { rateLimitMessage } from "@/lib/api/rateLimit";
 import type { Submission, SubmissionCreate, SubmissionStatus } from "@/lib/api/types";
 
 export const SUBMISSION_PAGE_SIZE = 20;
@@ -29,7 +30,7 @@ export function submissionErrorMessage(error: unknown): string {
       case 422: return "Check the title and choose an available trainer.";
     }
   }
-  return "Could not reach the service. Please try again.";
+  return rateLimitMessage(error) ?? "Could not reach the service. Please try again.";
 }
 
 function stopPolling(error: Error | null): boolean {

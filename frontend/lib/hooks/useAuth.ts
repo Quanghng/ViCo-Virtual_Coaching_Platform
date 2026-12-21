@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 
 import { apiClient } from "@/lib/api/client";
+import { rateLimitMessage } from "@/lib/api/rateLimit";
 import type { User, UserRole } from "@/lib/api/types";
 import { clearAccessToken } from "@/lib/auth/token";
 
@@ -23,7 +24,7 @@ export function authErrorMessage(error: unknown): string {
       case 422: return "Check your name and email, and use a password of 8-72 characters.";
     }
   }
-  return "Could not reach the service. Please try again.";
+  return rateLimitMessage(error) ?? "Could not reach the service. Please try again.";
 }
 
 export function useRegister() {

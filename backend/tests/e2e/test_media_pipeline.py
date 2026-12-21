@@ -15,6 +15,7 @@ from pathlib import Path
 import aio_pika
 import httpx
 import pytest
+import redis.asyncio as redis
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
@@ -59,6 +60,7 @@ async def stack():
             await http.get(API.removesuffix("/api/v1") + "/health")
         except httpx.TransportError:
             pytest.fail(f"API is not reachable at {API}; start uvicorn first")
+        await _reset_rate_limits()
         password = "e2e-" + uuid.uuid4().hex
         user_ids = []
         tokens = {}
@@ -81,6 +83,13 @@ async def stack():
             yield http, tokens, user_ids
         finally:
             await _cleanup(user_ids)
+
+
+async def _reset_rate_limits() -> None:
+    """Every run signs up from one IP, so repeated runs would hit the per-IP limits."""
+    async with redis.from_url(settings.REDIS_URL) as client:
+        async for key in client.scan_iter("ratelimit:*"):
+            await client.delete(key)
 
 
 async def _approve_trainer(trainer_id: uuid.UUID) -> None:

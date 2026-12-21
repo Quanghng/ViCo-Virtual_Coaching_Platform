@@ -34,3 +34,14 @@ it("prevents a second ticket after a reserved storage upload fails", () => {
   expect(screen.queryByRole("button", { name: "Upload another" })).toBeNull();
   expect(screen.getByRole("alert").textContent).toContain("reserved");
 });
+
+it.each([
+  [undefined, "60", "Too many attempts. Try again in 1 minute."],
+  ["id", "61", "Too many attempts. Try again in 2 minutes."],
+  ["id", undefined, "Too many attempts. Please try again later."],
+])("explains a rate-limited upload (submission %s, Retry-After %s)", (submissionId, retryAfter, message) => {
+  const error = Object.assign(new Error("Request failed with status code 429"), { isAxiosError: true, response: { status: 429, headers: { "retry-after": retryAfter } } });
+  mocks.uploadHook.mockReturnValue({ ...idle, phase: "error", error });
+  render(<MediaUploader submissionId={submissionId} />);
+  expect(screen.getByText(message)).toBeTruthy();
+});

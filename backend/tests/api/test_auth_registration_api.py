@@ -6,12 +6,13 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.deps import get_redis
 from app.api.v1.routers.auth import router
 from app.db.session import get_db
 
 
 @pytest.fixture
-def registration_client():
+def registration_client(fake_redis):
     db = AsyncMock(spec=AsyncSession)
     db.scalar.return_value = None
 
@@ -27,6 +28,7 @@ def registration_client():
     app = FastAPI()
     app.include_router(router, prefix="/api/v1")
     app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_redis] = lambda: fake_redis
     with TestClient(app) as client:
         yield client, db
 

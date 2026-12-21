@@ -25,7 +25,8 @@ export default function ProfilePage() {
   const queryClient = useQueryClient();
   const { data: user, isLoading } = useCurrentUser();
   const pending = login.isPending || register.isPending;
-  const error = mode === "signup" ? register.error : login.error;
+  // Signing up also signs in, so that second step can fail on its own.
+  const error = mode === "signup" ? register.error ?? (register.isSuccess ? login.error : null) : login.error;
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();

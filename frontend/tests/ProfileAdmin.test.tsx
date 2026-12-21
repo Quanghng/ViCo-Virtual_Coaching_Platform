@@ -81,3 +81,27 @@ it("lists users for admins and requests nothing for non-admins", async () => {
   expect(await screen.findByText("Admins only.")).toBeTruthy();
   expect(vi.mocked(apiClient.get).mock.calls.map((c) => c[0])).toEqual(["/api/v1/users/me"]);
 });
+
+const limited = { isAxiosError: true, response: { status: 429, headers: { "retry-after": "840" } } };
+
+it("says when to retry after too many sign-ins", async () => {
+  vi.mocked(apiClient.get).mockRejectedValue({ isAxiosError: true, response: { status: 401 } });
+  vi.mocked(apiClient.post).mockRejectedValue(limited);
+  wrap(<ProfilePage />);
+  fireEvent.change(screen.getByLabelText("Email"), { target: { value: "t@example.com" } });
+  fireEvent.change(screen.getByLabelText("Password"), { target: { value: "supersecret123" } });
+  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("Too many attempts. Try again in 14 minutes.");
+});
+
+it("shows the sign-in error when the account was created but signing in failed", async () => {
+  vi.mocked(apiClient.get).mockRejectedValue({ isAxiosError: true, response: { status: 401 } });
+  vi.mocked(apiClient.post).mockResolvedValueOnce({ data: {} }).mockRejectedValueOnce(limited);
+  wrap(<ProfilePage />);
+  fireEvent.click(screen.getByRole("tab", { name: "Sign up" }));
+  fireEvent.change(screen.getByLabelText("Full name"), { target: { value: "Tia" } });
+  fireEvent.change(screen.getByLabelText("Email"), { target: { value: "t@example.com" } });
+  fireEvent.change(screen.getByLabelText("Password"), { target: { value: "supersecret123" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("Try again in 14 minutes");
+});

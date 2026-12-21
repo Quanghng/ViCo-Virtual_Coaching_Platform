@@ -2,6 +2,7 @@
 
 import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 
+import { rateLimitMessage } from "@/lib/api/rateLimit";
 import type { MediaAssetStatus, MediaFailureReason } from "@/lib/api/types";
 import { useMediaStatus } from "@/lib/hooks/useMediaStatus";
 import { useMediaUpload } from "@/lib/hooks/useMediaUpload";
@@ -126,7 +127,7 @@ export function MediaUploader({ submissionId, disabled = false }: { submissionId
 
       {error && (
         <p className="text-sm text-red-600">
-          {submissionId ? submissionErrorMessage(error) : error.message || "Something went wrong during upload."}
+          {submissionId ? submissionErrorMessage(error) : rateLimitMessage(error) ?? (error.message || "Something went wrong during upload.")}
         </p>
       )}
 

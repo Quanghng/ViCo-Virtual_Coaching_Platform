@@ -922,10 +922,10 @@ The following roadmap describes the recommended implementation order.
 
 ### Next Step
 
-Iterations 1-5 and PLAN.md Phases 1-8 are complete: the pipeline is verified against
+Iterations 1-5 and PLAN.md Phases 1-9 are complete: the pipeline is verified against
 real Amazon S3, SNS and CloudFront. The priority is now a public launch as soon as possible with
-a finished product (decided 2026-12-22). Next: PLAN.md Phase 9, safe public sign-up,
-then Phases 10-15 in order. Work that doesn't serve the launch waits until after it.
+a finished product (decided 2026-12-22). Next: PLAN.md Phase 10a, production deployment (code),
+then Phases 10b-15 in order. Work that doesn't serve the launch waits until after it.
 
 ### Current Status (2026-12-22)
 
@@ -943,6 +943,11 @@ For manual testing, the Account page (`/profile`) handles sign-up, sign-in, sign
 and the trainer's own profile, and an admin-only `GET /api/v1/users` backs the `/admin` user
 board, where admins approve trainers. New trainers start unapproved; trainers who existed
 before migration `c5a8d2f4b6e1` are approved. A name is required at sign-up. ADMIN accounts cannot be registered through the API; promote one in SQL.
+Public sign-up is protected: login, registration and upload requests are rate limited through
+Redis (429 with `Retry-After`; limits are not enforced while Redis is down), and emails are unique
+and compared regardless of case (`ix_users_email_lower`). `X-Forwarded-For` is read only when the
+request comes from an address in `TRUSTED_PROXY_IPS`. `APP_ENV=production` turns the API docs off
+and refuses to start with example secrets, a localhost CORS origin or no trusted proxy.
 Storage privacy is verified: `media_updated` SSE events no longer carry
 `playback_key`/`thumbnail_key`, a unit test keeps storage keys out of every API
 response and event schema (the uploader's own `UploadTicket.storage_key` is the
@@ -1127,7 +1132,7 @@ the opt-in `backend/tests/e2e/test_media_pipeline.py`; retry/dead-letter and rea
 Scope and acceptance checks for Iterations 6 and 7 are in `PLAN.md`.
 
 * [x] Trainer approval, trainer list and names instead of IDs (Phase 8; PostgreSQL API tests in `test_submissions.py`, Playwright picker test).
-* [ ] Rate limits and production safety checks for public sign-up (Phase 9).
+* [x] Rate limits and production safety checks for public sign-up (Phase 9; `test_rate_limits_api.py`, and `test_safe_signup.py` on real PostgreSQL and Redis).
 * [ ] Production deployment on one server with HTTPS and backups (Phase 10a).
 * [ ] Live verification and private pilot (Phase 10b).
 

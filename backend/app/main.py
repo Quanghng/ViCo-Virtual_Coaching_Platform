@@ -7,6 +7,7 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from app.api.deps import get_rabbitmq, get_realtime
 from app.api.v1.api import api_router
@@ -60,7 +61,12 @@ async def lifespan(app: FastAPI):
         await realtime.close()
 
 
-app = FastAPI(title="Async Coaching Platform API", lifespan=lifespan)
+app = FastAPI(
+    title="Async Coaching Platform API",
+    lifespan=lifespan,
+    # Without the schema FastAPI serves no /docs or /redoc either.
+    openapi_url=None if settings.APP_ENV == "production" else "/openapi.json",
+)
 
 app.add_middleware(
     CORSMiddleware,
@@ -68,9 +74,11 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Retry-After"],
 )
 
 app.add_middleware(RequestIdMiddleware)
+app.add_middleware(ProxyHeadersMiddleware, trusted_hosts=settings.TRUSTED_PROXY_IPS)
 app.include_router(api_router, prefix=settings.API_V1_PREFIX)
 
 
