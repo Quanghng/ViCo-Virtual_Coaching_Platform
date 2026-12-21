@@ -307,6 +307,18 @@ Contains trainer-specific information such as:
 
 Trainer specialties use a many-to-many relationship with `Specialty`.
 
+Implemented so far: `bio`, one free-text `specialization`, and `is_approved`. A row is
+created on the trainer's first profile edit or approval; no row means unapproved.
+Hourly rate and `Specialty` do not exist yet.
+
+### Trainer API
+
+* `GET /api/v1/trainers` lists active, approved trainers (ID, name, specialization, bio)
+  for any signed-in user. It never returns emails.
+* `GET` and `PUT /api/v1/trainers/me` let a trainer read and replace their own name,
+  specialization and bio, and see their approval state.
+* `POST /api/v1/trainers/{id}/approve` is admin-only. A user who is not a trainer gives `404`.
+
 ---
 
 ## 6.3 ClientProfile
@@ -349,7 +361,7 @@ A `FAILED` state is available for unsuccessful processing.
 
 * `POST /api/v1/submissions` accepts `trainer_id` and `title`. Only a client can
   create a submission; its client identity comes from authentication. The assigned
-  trainer must be active and have the `TRAINER` role.
+  trainer must be active, approved and have the `TRAINER` role; otherwise `422`.
 * Creation inserts a `DRAFT` submission and a dedicated conversation record in
   one transaction. The conversation is a persistence foundation, not a chat API.
 * `GET /api/v1/submissions` supports `status`, `limit` (1-100, default 20), and
@@ -910,12 +922,12 @@ The following roadmap describes the recommended implementation order.
 
 ### Next Step
 
-Iterations 1-5 and PLAN.md Phases 1-7 are complete: the pipeline is verified against
+Iterations 1-5 and PLAN.md Phases 1-8 are complete: the pipeline is verified against
 real Amazon S3, SNS and CloudFront. The priority is now a public launch as soon as possible with
-a finished product (decided 2026-12-22). Next: PLAN.md Phase 8, trainer discovery and readable
-names, then Phases 9-15 in order. Work that doesn't serve the launch waits until after it.
+a finished product (decided 2026-12-22). Next: PLAN.md Phase 9, safe public sign-up,
+then Phases 10-15 in order. Work that doesn't serve the launch waits until after it.
 
-### Current Status (2026-12-21)
+### Current Status (2026-12-22)
 
 The foundation and the initial Submission backend are implemented, including
 per-user upload quota enforcement. The current
@@ -928,8 +940,9 @@ chat (`Message` model, `/conversations/{id}/messages`, server-written MEDIA_SUBM
 REVIEW and SYSTEM entries, `message_created` SSE event, chat panel). Chat has
 no pagination beyond the first 100 messages.
 For manual testing, the Account page (`/profile`) handles sign-up, sign-in, sign-out
-and shows the user ID, and an admin-only `GET /api/v1/users` backs the `/admin` user
-board. ADMIN accounts cannot be registered through the API; promote one in SQL.
+and the trainer's own profile, and an admin-only `GET /api/v1/users` backs the `/admin` user
+board, where admins approve trainers. New trainers start unapproved; trainers who existed
+before migration `c5a8d2f4b6e1` are approved. A name is required at sign-up. ADMIN accounts cannot be registered through the API; promote one in SQL.
 Storage privacy is verified: `media_updated` SSE events no longer carry
 `playback_key`/`thumbnail_key`, a unit test keeps storage keys out of every API
 response and event schema (the uploader's own `UploadTicket.storage_key` is the
@@ -971,8 +984,8 @@ integration tests live in `backend/tests/integration/test_submissions.py` and re
 an explicitly selected disposable `acp_test_*` database. They cover authorization,
 concurrent upload reservation, rollback, lifecycle guards, and migration roundtrips.
 
-The Next.js submission UI uses the existing REST contracts and accepts a known
-active trainer UUID; trainer discovery is not implemented. Queries are scoped by
+The Next.js submission UI uses the existing REST contracts. Clients choose from a picker
+of active, approved trainers, and submissions show participant names instead of IDs. Queries are scoped by
 user ID and refreshed on mount, focus, reconnection, SSE connection, and media
 events. Lists poll every five seconds; detail polling stops at terminal states.
 Transient failures retain polling; authorization/not-found errors stop it.
@@ -1113,7 +1126,7 @@ the opt-in `backend/tests/e2e/test_media_pipeline.py`; retry/dead-letter and rea
 
 Scope and acceptance checks for Iterations 6 and 7 are in `PLAN.md`.
 
-* [ ] Trainer approval, trainer list and names instead of IDs (Phase 8).
+* [x] Trainer approval, trainer list and names instead of IDs (Phase 8; PostgreSQL API tests in `test_submissions.py`, Playwright picker test).
 * [ ] Rate limits and production safety checks for public sign-up (Phase 9).
 * [ ] Production deployment on one server with HTTPS and backups (Phase 10a).
 * [ ] Live verification and private pilot (Phase 10b).

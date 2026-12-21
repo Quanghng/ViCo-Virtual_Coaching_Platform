@@ -37,7 +37,7 @@ def test_public_registration_rejects_disallowed_roles(registration_client, role)
 
     response = client.post(
         "/api/v1/auth/register",
-        json={"email": "new@example.com", "password": "test-password", "role": role},
+        json={"email": "new@example.com", "password": "test-password", "full_name": "New", "role": role},
     )
 
     assert response.status_code == 422
@@ -58,15 +58,35 @@ def test_public_registration_preserves_allowed_roles(
 
     response = client.post(
         "/api/v1/auth/register",
-        json={"email": "new@example.com", "password": "test-password", **role_fields},
+        json={
+            "email": "new@example.com",
+            "password": "test-password",
+            "full_name": " New User ",
+            **role_fields,
+        },
     )
 
     assert response.status_code == 201
     assert response.json()["role"] == expected_role
+    assert response.json()["full_name"] == "New User"
     assert "hashed_password" not in response.json()
     db.add.assert_called_once()
     assert db.add.call_args.args[0].role.value == expected_role
     db.flush.assert_awaited_once()
+
+
+@pytest.mark.parametrize("name", [{}, {"full_name": None}, {"full_name": "  "}])
+def test_registration_requires_a_name(registration_client, name):
+    client, db = registration_client
+
+    response = client.post(
+        "/api/v1/auth/register",
+        json={"email": "new@example.com", "password": "test-password", **name},
+    )
+
+    assert response.status_code == 422
+    assert [e["loc"] for e in response.json()["detail"]] == [["body", "full_name"]]
+    db.add.assert_not_called()
 
 
 def test_registration_openapi_excludes_admin(registration_client):

@@ -63,3 +63,8 @@ class User(Base, TimestampMixin):
         cascade="all, delete-orphan",
         passive_deletes=True,
     )
+
+    @property
+    def is_approved_trainer(self) -> bool:
+        """Needs `trainer_profile` eagerly loaded."""
+        return self.trainer_profile is not None and self.trainer_profile.is_approved

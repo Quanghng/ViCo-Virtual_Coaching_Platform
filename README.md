@@ -301,7 +301,7 @@ Media workers use `prefetch_count = 1` so a single worker never accepts multiple
 The initial backend submission workflow is available:
 
 1. As a client, `POST /api/v1/submissions` with `trainer_id` and `title` to create a
-    draft assigned to an active trainer. A dedicated conversation record is created
+    draft assigned to an active, approved trainer (`GET /api/v1/trainers`). A dedicated conversation record is created
     with it; chat is not implemented yet.
 2. Include the returned submission ID as `submission_id` in
     `POST /api/v1/media/request-upload`. The owner's draft is atomically reserved for
@@ -313,9 +313,9 @@ The initial backend submission workflow is available:
     optional `status`, `limit`, and `offset`. Only the client, assigned trainer,
     or an administrator can read a submission. No playback URLs are returned.
 
-Apply migration `d8b42e17a901` with `alembic upgrade head` before using this API.
+Apply the migrations with `alembic upgrade head` before using this API.
 The Next.js homepage opens `/submissions`. Sign in at `/profile`; clients can
-create a draft using a known active trainer UUID and title, then upload its clip
+create a draft by picking an approved trainer and a title, then upload its clip
 from the detail page. Lists are scoped by the backend to the client, assigned
 trainer, or administrator and support status filters and pagination. `/upload`
 continues to support standalone uploads.
@@ -326,7 +326,8 @@ poll until `READY`, `FAILED`, or `REVIEWED`. Transient request failures continue
 polling, while access errors stop it. This also updates trainer views without
 requiring owner-targeted media events. No new SSE event contract was introduced.
 
-Trainer discovery and submission-specific SSE events remain future work. Reviews
+New trainers must be approved by an administrator on `/admin` before clients can
+pick them. Submission-specific SSE events remain future work. Reviews
 and timestamped annotations are available through the backend review API; the
 frontend review workflow is not implemented yet. Upload reservation is one-shot:
 cancellation or failure after a ticket is issued can leave a submission `PENDING`.

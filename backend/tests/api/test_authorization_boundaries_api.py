@@ -62,7 +62,8 @@ def _routes():
 def _fill(path):
     return path.replace("{asset_id}", str(uuid.uuid4())).replace("{segment}", "x.ts") \
         .replace("{submission_id}", str(uuid.uuid4())) \
-        .replace("{conversation_id}", str(uuid.uuid4()))
+        .replace("{conversation_id}", str(uuid.uuid4())) \
+        .replace("{trainer_id}", str(uuid.uuid4()))
 
 
 ROUTES = sorted(set(_routes()) - PUBLIC)
@@ -87,6 +88,9 @@ def test_protected_routes_reject_anonymous_and_garbage_tokens(api, method, path)
     [
         ("GET", "/api/v1/users", (UserRole.CLIENT, UserRole.TRAINER)),
         ("GET", "/api/v1/users/trainer-area", (UserRole.CLIENT,)),
+        ("POST", "/api/v1/trainers/{trainer_id}/approve", (UserRole.CLIENT, UserRole.TRAINER)),
+        ("GET", "/api/v1/trainers/me", (UserRole.CLIENT, UserRole.ADMIN)),
+        ("PUT", "/api/v1/trainers/me", (UserRole.CLIENT, UserRole.ADMIN)),
         ("POST", "/api/v1/submissions", (UserRole.TRAINER, UserRole.ADMIN)),
         ("POST", "/api/v1/media/request-upload", (UserRole.TRAINER,)),
     ],
@@ -96,7 +100,7 @@ def test_role_gates_return_403(api, method, path, denied):
     for role in denied:
         user = make_user(role)
         db.scalar.return_value = user
-        response = client.request(method, path, headers=headers_for(user), json={})
+        response = client.request(method, _fill(path), headers=headers_for(user), json={})
         assert response.status_code == 403, (method, path, role)
 
 

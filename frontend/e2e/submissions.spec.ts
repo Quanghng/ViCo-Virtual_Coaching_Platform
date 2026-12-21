@@ -20,7 +20,7 @@ test.afterAll(async () => {
 
 test("client creates, uploads directly, and recovers persisted status on reload", async ({ page }, testInfo) => {
   const submission: Submission = {
-    id: submissionId, client_id: clientId, trainer_id: trainerId, conversation_id: "conversation",
+    id: submissionId, client_id: clientId, trainer_id: trainerId, client_name: "Cleo Client", trainer_name: "Tia Trainer", conversation_id: "conversation",
     title: "Squat technique", status: "DRAFT", media_asset: null,
     created_at: "2026-09-08T12:00:00Z", updated_at: "2026-09-08T12:00:00Z",
   };
@@ -34,6 +34,7 @@ test("client creates, uploads directly, and recovers persisted status on reload"
     if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" } });
     if (path === "/api/v1/users/me") return route.fulfill({ json: { id: clientId, role: "CLIENT", email: "client@example.test", is_active: true } });
     if (path.startsWith("/api/v1/realtime")) return route.fulfill({ status: 503, json: { detail: "Offline" } });
+    if (path === "/api/v1/trainers") return route.fulfill({ json: [{ id: trainerId, full_name: "Tia Trainer", specialization: "Squats", bio: "Ten years of coaching." }] });
     if (path === "/api/v1/submissions" && route.request().method() === "POST") {
       expect(route.request().postDataJSON()).toEqual({ trainer_id: trainerId, title: "Squat technique" });
       created = true;
@@ -62,9 +63,11 @@ test("client creates, uploads directly, and recovers persisted status on reload"
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "My submissions" })).toBeVisible();
   await page.getByLabel("Title", { exact: true }).fill("Squat technique");
-  await page.getByLabel("Trainer ID", { exact: true }).fill(trainerId);
+  await page.getByLabel("Trainer", { exact: true }).selectOption({ label: "Tia Trainer - Squats" });
+  await expect(page.getByText("Ten years of coaching.")).toBeVisible();
   await page.getByRole("button", { name: "Create submission" }).click();
   await expect(page).toHaveURL(new RegExp(`/submissions/${submissionId}$`));
+  await expect(page.getByText("Tia Trainer", { exact: true })).toBeVisible();
   await page.getByLabel("Movement clip").setInputFiles({ name: "clip.mp4", mimeType: "video/mp4", buffer: Buffer.from("clip") });
   await page.getByRole("button", { name: "Upload", exact: true }).click();
   await expect(page.getByText("Processing", { exact: true })).toBeVisible();
@@ -86,7 +89,7 @@ test("client creates, uploads directly, and recovers persisted status on reload"
 });
 
 test("trainer sees assigned submissions without creation or upload controls", async ({ page }) => {
-  const submission = { id: submissionId, client_id: clientId, trainer_id: trainerId, conversation_id: "conversation", title: "Squat technique", status: "READY", media_asset: null, created_at: "2026-09-08T12:00:00Z", updated_at: "2026-09-08T12:00:00Z" };
+  const submission = { id: submissionId, client_id: clientId, trainer_id: trainerId, client_name: "Cleo Client", trainer_name: "Tia Trainer", conversation_id: "conversation", title: "Squat technique", status: "READY", media_asset: null, created_at: "2026-09-08T12:00:00Z", updated_at: "2026-09-08T12:00:00Z" };
   await page.route("**/api/v1/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/api/v1/users/me") return route.fulfill({ json: { id: trainerId, role: "TRAINER", email: "trainer@example.test", is_active: true } });
@@ -98,6 +101,7 @@ test("trainer sees assigned submissions without creation or upload controls", as
   await page.goto("/submissions");
   await expect(page.getByRole("heading", { name: "Assigned submissions" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Create submission" })).toHaveCount(0);
+  await expect(page.getByText("Client: Cleo Client")).toBeVisible();
   await page.getByRole("link", { name: /Squat technique/ }).click();
   await expect(page.getByRole("heading", { name: "Squat technique" })).toBeVisible();
   await expect(page.getByLabel("Movement clip")).toHaveCount(0);
@@ -135,7 +139,7 @@ test("plays private HLS, seeks, and renews access without replacing the video", 
     if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" } });
     if (url.pathname === "/api/v1/users/me") return route.fulfill({ json: { id: trainerId, role: "TRAINER", email: "trainer@example.test", is_active: true } });
     if (url.pathname === `/api/v1/submissions/${submissionId}`) return route.fulfill({ json: {
-      id: submissionId, client_id: clientId, trainer_id: trainerId, conversation_id: "conversation", title: "Playback test", status: "READY",
+      id: submissionId, client_id: clientId, trainer_id: trainerId, client_name: "Cleo Client", trainer_name: "Tia Trainer", conversation_id: "conversation", title: "Playback test", status: "READY",
       created_at: "2026-09-08T12:00:00Z", updated_at: "2026-09-08T12:00:00Z",
       media_asset: { id: "asset", status: "READY", original_filename: "test-pattern.mp4", mime_type: "video/mp4", size_bytes: segment.length },
     } });

@@ -16,12 +16,13 @@ import aio_pika
 import httpx
 import pytest
 from sqlalchemy import delete
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.core.config import settings
 from app.core.storage import S3StorageClient
 from app.models import Conversation, MediaAsset, Submission, User
 from app.schemas.events import MediaUploadedEvent, MediaUploadedPayload
+from app.services import trainer_service
 
 pytestmark = [
     pytest.mark.anyio,
@@ -65,15 +66,31 @@ async def stack():
             email = f"e2e-{role.lower()}-{uuid.uuid4().hex[:12]}@example.com"
             response = await http.post(
                 f"{API}/auth/register",
-                json={"email": email, "password": password, "role": role},
+                json={
+                    "email": email,
+                    "password": password,
+                    "full_name": f"E2E {role.lower()}",
+                    "role": role,
+                },
             )
             assert response.status_code == 201, response.text
             user_ids.append(uuid.UUID(response.json()["id"]))
             tokens[role] = await _token(http, email, password)
         try:
+            await _approve_trainer(user_ids[1])
             yield http, tokens, user_ids
         finally:
             await _cleanup(user_ids)
+
+
+async def _approve_trainer(trainer_id: uuid.UUID) -> None:
+    """Through the service: admins cannot be registered, so there is no token to use."""
+    engine = create_async_engine(settings.DATABASE_URL)
+    try:
+        async with AsyncSession(engine) as db, db.begin():
+            await trainer_service.approve(db, trainer_id)
+    finally:
+        await engine.dispose()
 
 
 async def _cleanup(user_ids: list[uuid.UUID]) -> None:

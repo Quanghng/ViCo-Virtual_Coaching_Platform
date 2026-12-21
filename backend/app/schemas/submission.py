@@ -23,6 +23,8 @@ class SubmissionRead(BaseModel):
     id: uuid.UUID
     client_id: uuid.UUID
     trainer_id: uuid.UUID
+    client_name: str | None
+    trainer_name: str | None
     conversation_id: uuid.UUID
     title: str
     status: SubmissionStatus

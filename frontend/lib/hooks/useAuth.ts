@@ -10,7 +10,7 @@ import { clearAccessToken } from "@/lib/auth/token";
 export interface RegisterInput {
   email: string;
   password: string;
-  full_name?: string;
+  full_name: string;
   role: Exclude<UserRole, "ADMIN">;
 }
 
@@ -20,7 +20,7 @@ export function authErrorMessage(error: unknown): string {
       case 401: return "Incorrect email or password.";
       case 403: return "This account is inactive or not allowed.";
       case 409: return "That email is already registered.";
-      case 422: return "Check the email, and use a password of 8-72 characters.";
+      case 422: return "Check your name and email, and use a password of 8-72 characters.";
     }
   }
   return "Could not reach the service. Please try again.";

@@ -1,9 +1,13 @@
 import uuid
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints
 
 from app.models.user import UserRole
+
+FullName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)
+]
 
 
 class Token(BaseModel):
@@ -20,7 +24,7 @@ class TokenPayload(BaseModel):
 class UserCreate(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=72)
-    full_name: str | None = None
+    full_name: FullName
     role: Literal[UserRole.CLIENT, UserRole.TRAINER] = UserRole.CLIENT
 
 
@@ -33,3 +37,6 @@ class UserRead(BaseModel):
     role: UserRole
     is_active: bool
 
+
+class UserAdminRead(UserRead):
+    is_approved_trainer: bool

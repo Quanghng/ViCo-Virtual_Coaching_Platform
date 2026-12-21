@@ -36,8 +36,8 @@ export function SubmissionDetail({ submissionId }: { submissionId: string }) {
             <p role="status" className="mt-2 font-medium">{submissionStatusLabels[submission.status]}</p>
           </header>
           <dl className="grid gap-4 border-y py-6 text-sm sm:grid-cols-2">
-            <div className="min-w-0"><dt className="text-gray-500">Trainer</dt><dd className="mt-1 break-all font-mono">{submission.trainer_id}</dd></div>
-            <div className="min-w-0"><dt className="text-gray-500">Client</dt><dd className="mt-1 break-all font-mono">{submission.client_id}</dd></div>
+            <div className="min-w-0"><dt className="text-gray-500">Trainer</dt><dd className="mt-1 wrap-break-word">{submission.trainer_name ?? "Unnamed trainer"}</dd></div>
+            <div className="min-w-0"><dt className="text-gray-500">Client</dt><dd className="mt-1 wrap-break-word">{submission.client_name ?? "Unnamed client"}</dd></div>
             <div><dt className="text-gray-500">Submitted</dt><dd className="mt-1"><time dateTime={submission.created_at}>{new Date(submission.created_at).toLocaleString()}</time></dd></div>
             <div><dt className="text-gray-500">Last updated</dt><dd className="mt-1"><time dateTime={submission.updated_at}>{new Date(submission.updated_at).toLocaleString()}</time></dd></div>
           </dl>

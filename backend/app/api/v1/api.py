@@ -7,6 +7,7 @@ from app.api.v1.routers import (
 	realtime,
 	reviews,
 	submissions,
+	trainers,
 	users,
 	webhooks,
 )
@@ -14,6 +15,7 @@ from app.api.v1.routers import (
 api_router = APIRouter()
 api_router.include_router(auth.router)
 api_router.include_router(users.router)
+api_router.include_router(trainers.router)
 api_router.include_router(media.router)
 api_router.include_router(realtime.router)
 api_router.include_router(webhooks.router)

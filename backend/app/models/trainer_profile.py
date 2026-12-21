@@ -1,7 +1,7 @@
 import uuid
 from typing import TYPE_CHECKING
 
-from sqlalchemy import ForeignKey, String, Text
+from sqlalchemy import ForeignKey, String, Text, false
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -28,5 +28,6 @@ class TrainerProfile(Base, TimestampMixin):
     )
     bio: Mapped[str | None] = mapped_column(Text, nullable=True)
     specialization: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    is_approved: Mapped[bool] = mapped_column(server_default=false(), nullable=False)
 
     user: Mapped["User"] = relationship(back_populates="trainer_profile")

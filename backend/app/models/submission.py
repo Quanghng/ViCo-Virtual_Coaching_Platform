@@ -66,3 +66,11 @@ class Submission(Base, TimestampMixin):
     review: Mapped["Review | None"] = relationship(
         back_populates="submission", uselist=False
     )
+
+    @property
+    def client_name(self) -> str | None:
+        return self.client.full_name
+
+    @property
+    def trainer_name(self) -> str | None:
+        return self.trainer.full_name

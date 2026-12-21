@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
 
+import { TrainerProfileForm } from "@/app/profile/_components/TrainerProfileForm";
 import type { UserRole } from "@/lib/api/types";
 import { authErrorMessage, useLogout, useRegister } from "@/lib/hooks/useAuth";
 import { currentUserQueryKey, useCurrentUser } from "@/lib/hooks/useCurrentUser";
@@ -17,7 +18,6 @@ export default function ProfilePage() {
   const [fullName, setFullName] = useState("");
   const [role, setRole] = useState<Exclude<UserRole, "ADMIN">>("CLIENT");
   const [mode, setMode] = useState<"signin" | "signup">("signin");
-  const [copied, setCopied] = useState(false);
 
   const login = useLogin();
   const register = useRegister();
@@ -31,7 +31,7 @@ export default function ProfilePage() {
     e.preventDefault();
     try {
       if (mode === "signup") {
-        await register.mutateAsync({ email, password, full_name: fullName.trim() || undefined, role });
+        await register.mutateAsync({ email, password, full_name: fullName.trim(), role });
       }
       await login.mutateAsync({ email, password });
       await queryClient.invalidateQueries({ queryKey: currentUserQueryKey });
@@ -40,28 +40,20 @@ export default function ProfilePage() {
     }
   }
 
-  async function copyId() {
-    if (!user) return;
-    await navigator.clipboard.writeText(user.id);
-    setCopied(true);
-  }
-
   return (
     <main className="mx-auto max-w-md space-y-6 p-8">
       <h1 className="text-2xl font-semibold">Account</h1>
 
       {user ? (
-        <section aria-label="Current user" className="space-y-2 rounded border p-4">
-          <p>{user.full_name ?? user.email}</p>
-          <p className="text-sm text-gray-600">{user.email}</p>
-          <p>Role: <strong>{user.role}</strong></p>
-          <p className="text-sm">User ID (give this to a client to pick you as trainer):</p>
-          <p className="flex items-center gap-2">
-            <code className="break-all text-sm">{user.id}</code>
-            <button type="button" onClick={() => void copyId()} className="rounded border px-2 py-1 text-sm">{copied ? "Copied" : "Copy"}</button>
-          </p>
-          <button type="button" onClick={logout} className="rounded border px-3 py-1">Sign out</button>
-        </section>
+        <>
+          <section aria-label="Current user" className="space-y-2 rounded border p-4">
+            <p>{user.full_name ?? user.email}</p>
+            <p className="text-sm text-gray-600">{user.email}</p>
+            <p>Role: <strong>{user.role}</strong></p>
+            <button type="button" onClick={logout} className="rounded border px-3 py-1">Sign out</button>
+          </section>
+          {user.role === "TRAINER" && <TrainerProfileForm key={user.id} userId={user.id} />}
+        </>
       ) : (
         <>
           {isLoading && <p role="status">Checking session...</p>}
@@ -75,7 +67,7 @@ export default function ProfilePage() {
           <form onSubmit={handleSubmit} className="space-y-3">
             {mode === "signup" && (
               <>
-                <input aria-label="Full name" className={field} value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Full name (optional)" />
+                <input aria-label="Full name" className={field} value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Full name" maxLength={255} required />
                 <select aria-label="Role" className={field} value={role} onChange={(e) => setRole(e.target.value as typeof role)}>
                   <option value="CLIENT">Client</option>
                   <option value="TRAINER">Trainer</option>

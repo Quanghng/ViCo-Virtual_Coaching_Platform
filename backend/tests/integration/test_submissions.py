@@ -30,6 +30,7 @@ from app.models import (
     ReviewAnnotation,
     Submission,
     SubmissionStatus,
+    TrainerProfile,
     User,
     UserRole,
 )
@@ -44,6 +45,16 @@ def anyio_backend():
     return "asyncio"
 
 
+def run_alembic(database, direction, revision):
+    subprocess.run(
+        [sys.executable, "-m", "alembic", direction, revision],
+        cwd=Path(__file__).resolve().parents[2],
+        env={**os.environ, "POSTGRES_DB": database},
+        check=True,
+        text=True,
+    )
+
+
 @pytest.fixture(scope="module")
 def database_url():
     database = os.environ.get("VICO_TEST_DATABASE")
@@ -53,20 +64,12 @@ def database_url():
         )
     if not database.startswith("acp_test_") or database == settings.POSTGRES_DB:
         pytest.fail("Submission tests require a separate acp_test_* database")
-    backend = Path(__file__).resolve().parents[2]
-    environment = {**os.environ, "POSTGRES_DB": database}
     for direction, revision in (
         ("upgrade", "head"),
         ("downgrade", "c7e91d4b02af"),
         ("upgrade", "head"),
     ):
-        subprocess.run(
-            [sys.executable, "-m", "alembic", direction, revision],
-            cwd=backend,
-            env=environment,
-            check=True,
-            text=True,
-        )
+        run_alembic(database, direction, revision)
     return make_url(settings.DATABASE_URL).set(database=database)
 
 
@@ -83,6 +86,7 @@ async def submission_api(database_url):
                     id=uuid.uuid4(),
                     email=f"{name}@example.com",
                     hashed_password="unused",
+                    full_name=f"Name of {name}",
                     role=role,
                     is_active=name != "inactive",
                 )
@@ -92,10 +96,13 @@ async def submission_api(database_url):
                     ("trainer", UserRole.TRAINER),
                     ("other_trainer", UserRole.TRAINER),
                     ("inactive", UserRole.TRAINER),
+                    ("unapproved", UserRole.TRAINER),
                     ("admin", UserRole.ADMIN),
                 )
             }
             db.add_all(users.values())
+            for name in ("trainer", "other_trainer", "inactive"):
+                users[name].trainer_profile = TrainerProfile(is_approved=True)
 
         async def override_db():
             async with sessions() as db:
@@ -151,6 +158,8 @@ async def test_create_and_read_authorization(submission_api):
     assert draft["title"] == "Technique review"
     assert draft["client_id"] == str(users["client"].id)
     assert draft["media_asset"] is None
+    assert draft["client_name"] == "Name of client"
+    assert draft["trainer_name"] == "Name of trainer"
     async with sessions() as db:
         conversation = await db.get(Conversation, uuid.UUID(draft["conversation_id"]))
         assert conversation.client_id == users["client"].id
@@ -161,6 +170,9 @@ async def test_create_and_read_authorization(submission_api):
             f"/api/v1/submissions/{draft['id']}", headers=authorization(users[name])
         )
         assert response.status_code == (200 if allowed else 404)
+        if allowed:
+            assert response.json()["client_name"] == "Name of client"
+            assert response.json()["trainer_name"] == "Name of trainer"
         response = await client.get(
             "/api/v1/submissions", headers=authorization(users[name])
         )
@@ -176,7 +188,7 @@ async def test_create_and_read_authorization(submission_api):
         assert response.status_code == 403
 
 
-@pytest.mark.parametrize("trainer", ["inactive", "client", "admin", "missing"])
+@pytest.mark.parametrize("trainer", ["inactive", "unapproved", "client", "admin", "missing"])
 async def test_invalid_trainer_does_not_create_submission(submission_api, trainer):
     client, sessions, users, _ = submission_api
     trainer_id = uuid.uuid4() if trainer == "missing" else users[trainer].id
@@ -755,3 +767,106 @@ async def test_sweeper_fails_stuck_media_and_loses_to_late_events(submission_api
             is None
         )
         assert await media_service.mark_transcoding(db, asset_id=uploaded) is None
+
+
+async def test_trainer_list_shows_only_active_approved_trainers(submission_api):
+    client, _, users, _ = submission_api
+    response = await client.get(
+        "/api/v1/trainers", headers=authorization(users["client"])
+    )
+    assert response.status_code == 200
+    assert response.json() == [
+        {
+            "id": str(users[name].id),
+            "full_name": f"Name of {name}",
+            "specialization": None,
+            "bio": None,
+        }
+        for name in ("other_trainer", "trainer")
+    ]
+    assert "@example.com" not in response.text
+
+
+async def test_only_admin_approval_makes_a_trainer_selectable(submission_api):
+    client, _, users, _ = submission_api
+    trainer_id = str(users["unapproved"].id)
+    url = f"/api/v1/trainers/{trainer_id}/approve"
+
+    async def listed():
+        response = await client.get(
+            "/api/v1/trainers", headers=authorization(users["client"])
+        )
+        return trainer_id in [t["id"] for t in response.json()]
+
+    for name in ("client", "trainer", "unapproved"):
+        response = await client.post(url, headers=authorization(users[name]))
+        assert response.status_code == 403
+    assert not await listed()
+
+    admin = authorization(users["admin"])
+    for _ in range(2):  # approving twice is a no-op
+        assert (await client.post(url, headers=admin)).status_code == 204
+    assert await listed()
+    response = await client.post(
+        "/api/v1/submissions",
+        headers=authorization(users["client"]),
+        json={"trainer_id": trainer_id, "title": "Review"},
+    )
+    assert response.status_code == 201
+
+    board = (await client.get("/api/v1/users", headers=admin)).json()
+    approved = {u["email"] for u in board if u["is_approved_trainer"]}
+    assert approved == {
+        f"{name}@example.com"
+        for name in ("trainer", "other_trainer", "inactive", "unapproved")
+    }
+    for target in (users["client"].id, uuid.uuid4()):
+        response = await client.post(f"/api/v1/trainers/{target}/approve", headers=admin)
+        assert response.status_code == 404
+
+
+async def test_trainer_edits_own_profile_without_changing_approval(submission_api):
+    client, _, users, _ = submission_api
+    profile = {"full_name": " Ana Ruiz ", "specialization": "Squats", "bio": "Hi"}
+    for name, approved in (("trainer", True), ("unapproved", False)):
+        headers = authorization(users[name])
+        before = await client.get("/api/v1/trainers/me", headers=headers)
+        assert before.json()["is_approved"] is approved
+        response = await client.put("/api/v1/trainers/me", headers=headers, json=profile)
+        assert response.status_code == 200, response.text
+        saved = {
+            "id": str(users[name].id),
+            "full_name": "Ana Ruiz",
+            "specialization": "Squats",
+            "bio": "Hi",
+            "is_approved": approved,
+        }
+        assert response.json() == saved
+        after = await client.get("/api/v1/trainers/me", headers=headers)
+        assert after.json() == saved
+
+    headers = authorization(users["unapproved"])
+    for bad in ({"full_name": "  "}, {"is_approved": True}, {"bio": "x" * 2001}):
+        response = await client.put(
+            "/api/v1/trainers/me", headers=headers, json={**profile, **bad}
+        )
+        assert response.status_code == 422
+    for name in ("client", "admin"):
+        response = await client.put(
+            "/api/v1/trainers/me", headers=authorization(users[name]), json=profile
+        )
+        assert response.status_code == 403
+
+
+async def test_migration_approves_trainers_who_already_exist(
+    submission_api, database_url
+):
+    _, sessions, users, _ = submission_api
+    # "unapproved" has no profile row, like every trainer registered before this migration.
+    run_alembic(database_url.database, "downgrade", "b3d7e9f1a2c4")
+    run_alembic(database_url.database, "upgrade", "head")
+    async with sessions() as db:
+        rows = await db.execute(select(TrainerProfile.user_id, TrainerProfile.is_approved))
+        assert {tuple(row) for row in rows} == {
+            (user.id, True) for user in users.values() if user.role == UserRole.TRAINER
+        }

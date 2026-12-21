@@ -9,6 +9,30 @@ export interface User {
   is_active: boolean;
 }
 
+/** Mirrors the backend `UserAdminRead` Pydantic schema. */
+export interface AdminUser extends User {
+  is_approved_trainer: boolean;
+}
+
+/** Mirrors the backend `TrainerRead` Pydantic schema. */
+export interface Trainer {
+  id: string;
+  full_name: string | null;
+  specialization: string | null;
+  bio: string | null;
+}
+
+/** Mirrors the backend `TrainerProfileRead` Pydantic schema. */
+export interface TrainerProfile extends Trainer {
+  is_approved: boolean;
+}
+
+export interface TrainerProfileUpdate {
+  full_name: string;
+  specialization: string | null;
+  bio: string | null;
+}
+
 export type MediaAssetStatus =
   | "PENDING"
   | "UPLOADED"
@@ -50,6 +74,8 @@ export interface Submission {
   id: string;
   client_id: string;
   trainer_id: string;
+  client_name: string | null;
+  trainer_name: string | null;
   conversation_id: string;
   title: string;
   status: SubmissionStatus;

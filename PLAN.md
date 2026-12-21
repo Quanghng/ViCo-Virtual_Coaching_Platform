@@ -20,7 +20,7 @@ Run them in order: later phases use the test harness and health checks from earl
 
 **Launch path**
 
-- [ ] Phase 8 — Trainer discovery and readable names
+- [x] Phase 8 — Trainer discovery and readable names (done 2026-12-22)
 - [ ] Phase 9 — Safe public sign-up
 - [ ] Phase 10a — Production deployment (code)
 - [ ] Phase 10b — Live and private pilot → **M1**

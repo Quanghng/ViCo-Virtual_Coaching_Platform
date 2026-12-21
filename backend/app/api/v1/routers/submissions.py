@@ -23,13 +23,13 @@ async def create_submission(
     try:
         return await submission_service.create_submission(
             db,
-            client_id=current_user.id,
+            client=current_user,
             trainer_id=payload.trainer_id,
             title=payload.title,
         )
     except submission_service.InvalidTrainer as exc:
         raise HTTPException(
-            status_code=422, detail="An active trainer is required"
+            status_code=422, detail="An active, approved trainer is required"
         ) from exc
 
 

@@ -8,6 +8,7 @@ from app.models.conversation import Conversation
 from app.models.media_asset import MediaAsset
 from app.models.submission import Submission, SubmissionStatus
 from app.models.user import User, UserRole
+from app.services.trainer_service import SELECTABLE
 
 
 class SubmissionNotFound(Exception):
@@ -23,7 +24,11 @@ class InvalidTrainer(Exception):
 
 
 def visible_submissions(user: User) -> Select[tuple[Submission]]:
-    statement = select(Submission).options(selectinload(Submission.media_asset))
+    statement = select(Submission).options(
+        selectinload(Submission.media_asset),
+        selectinload(Submission.client),
+        selectinload(Submission.trainer),
+    )
     if user.role == UserRole.ADMIN:
         return statement
     if user.role == UserRole.CLIENT:
@@ -64,23 +69,21 @@ async def list_submissions(
 
 
 async def create_submission(
-    db: AsyncSession, *, client_id: uuid.UUID, trainer_id: uuid.UUID, title: str
+    db: AsyncSession, *, client: User, trainer_id: uuid.UUID, title: str
 ) -> Submission:
     trainer = await db.scalar(
-        select(User).where(
-            User.id == trainer_id,
-            User.role == UserRole.TRAINER,
-            User.is_active.is_(True),
-        )
+        select(User)
+        .join(User.trainer_profile)
+        .where(User.id == trainer_id, *SELECTABLE)
     )
-    if trainer is None or client_id == trainer_id:
+    if trainer is None or client.id == trainer_id:
         raise InvalidTrainer
-    conversation = Conversation(client_id=client_id, trainer_id=trainer_id)
+    conversation = Conversation(client_id=client.id, trainer_id=trainer_id)
     db.add(conversation)
     await db.flush()
     submission = Submission(
-        client_id=client_id,
-        trainer_id=trainer_id,
+        client=client,
+        trainer=trainer,
         conversation_id=conversation.id,
         title=title,
         status=SubmissionStatus.DRAFT,

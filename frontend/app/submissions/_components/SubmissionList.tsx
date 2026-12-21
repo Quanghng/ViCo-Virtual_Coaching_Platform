@@ -9,6 +9,7 @@ import type { SubmissionStatus } from "@/lib/api/types";
 import { useCurrentUser } from "@/lib/hooks/useCurrentUser";
 import { useRealtimeEvents } from "@/lib/hooks/useRealtimeEvents";
 import { SUBMISSION_PAGE_SIZE, submissionErrorMessage, submissionStatusLabels, useCreateSubmission, useSubmissions } from "@/lib/hooks/useSubmissions";
+import { trainerErrorMessage, useTrainers } from "@/lib/hooks/useTrainers";
 
 export function SubmissionList() {
   const user = useCurrentUser();
@@ -19,14 +20,16 @@ export function SubmissionList() {
   const [trainerId, setTrainerId] = useState("");
   const submissions = useSubmissions(userId, status, offset);
   const create = useCreateSubmission(userId);
+  const trainers = useTrainers(user.data?.role === "CLIENT" ? userId : undefined);
+  const trainer = trainers.data?.find((t) => t.id === trainerId);
   useRealtimeEvents(!!userId);
   const router = useRouter();
 
   async function handleCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (create.isPending || !title.trim()) return;
+    if (create.isPending || !title.trim() || !trainer) return;
     try {
-      const submission = await create.mutateAsync({ title: title.trim(), trainer_id: trainerId.trim() });
+      const submission = await create.mutateAsync({ title: title.trim(), trainer_id: trainer.id });
       router.push(`/submissions/${submission.id}`);
     } catch {
       return;
@@ -57,11 +60,17 @@ export function SubmissionList() {
               <input id="submission-title" required maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} disabled={create.isPending} className="w-full rounded border bg-transparent p-2" />
             </div>
             <div className="min-w-0">
-              <label htmlFor="trainer-id" className="mb-1 block text-sm">Trainer ID</label>
-              <input id="trainer-id" required pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}" title="Trainer UUID" value={trainerId} onChange={(event) => setTrainerId(event.target.value)} disabled={create.isPending} className="w-full rounded border bg-transparent p-2 font-mono text-sm" />
+              <label htmlFor="trainer" className="mb-1 block text-sm">Trainer</label>
+              <select id="trainer" required value={trainer ? trainerId : ""} onChange={(event) => setTrainerId(event.target.value)} disabled={create.isPending || !trainers.data?.length} className="w-full rounded border bg-background p-2">
+                <option value="">{trainers.isPending ? "Loading trainers..." : "Choose a trainer"}</option>
+                {trainers.data?.map((t) => <option key={t.id} value={t.id}>{[t.full_name ?? "Unnamed trainer", t.specialization].filter(Boolean).join(" - ")}</option>)}
+              </select>
+              {trainers.isError && <p role="alert" className="mt-1 text-sm text-red-600">{trainerErrorMessage(trainers.error)}</p>}
+              {trainers.data?.length === 0 && <p className="mt-1 text-sm text-gray-500">No trainers are available yet.</p>}
+              {trainer?.bio && <p className="mt-2 whitespace-pre-wrap wrap-break-word text-sm text-gray-500">{trainer.bio}</p>}
             </div>
             {create.isError && <p role="alert" className="text-red-600 sm:col-span-2">{submissionErrorMessage(create.error)}</p>}
-            <button type="submit" disabled={create.isPending || !title.trim() || !trainerId.trim()} className="justify-self-start rounded bg-black px-4 py-2 text-white disabled:opacity-50 dark:bg-white dark:text-black">
+            <button type="submit" disabled={create.isPending || !title.trim() || !trainer} className="justify-self-start rounded bg-black px-4 py-2 text-white disabled:opacity-50 dark:bg-white dark:text-black">
               {create.isPending ? "Creating..." : "Create submission"}
             </button>
           </form>
@@ -87,7 +96,7 @@ export function SubmissionList() {
                 <Link href={`/submissions/${submission.id}`} className="grid min-w-0 gap-2 px-1 py-4 hover:bg-gray-50 sm:grid-cols-[minmax(0,1fr)_12rem] dark:hover:bg-white/5">
                   <div className="min-w-0">
                     <p className="wrap-break-word font-medium">{submission.title}</p>
-                    <p className="mt-1 break-all text-xs text-gray-500">{user.data.role === "TRAINER" ? `Client: ${submission.client_id}` : `Trainer: ${submission.trainer_id}`}</p>
+                    <p className="mt-1 wrap-break-word text-xs text-gray-500">{user.data.role === "TRAINER" ? `Client: ${submission.client_name ?? "Unnamed client"}` : `Trainer: ${submission.trainer_name ?? "Unnamed trainer"}`}</p>
                   </div>
                   <div className="text-sm sm:text-right">
                     <p>{submissionStatusLabels[submission.status]}</p>
