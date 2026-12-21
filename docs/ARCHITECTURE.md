@@ -910,11 +910,12 @@ The following roadmap describes the recommended implementation order.
 
 ### Next Step
 
-Iterations 1-4 and PLAN.md Phases 1-6 are complete: the pipeline is verified against
-real Amazon S3 and SNS. Next: CloudFront delivery code (PLAN.md Phase 7a), then its
-live verification (Phase 7b), which completes Iteration 5.
+Iterations 1-5 and PLAN.md Phases 1-7 are complete: the pipeline is verified against
+real Amazon S3, SNS and CloudFront. The priority is now a public launch as soon as possible with
+a finished product (decided 2026-12-22). Next: PLAN.md Phase 8, trainer discovery and readable
+names, then Phases 9-15 in order. Work that doesn't serve the launch waits until after it.
 
-### Current Status (2026-12-19)
+### Current Status (2026-12-21)
 
 The foundation and the initial Submission backend are implemented, including
 per-user upload quota enforcement. The current
@@ -948,7 +949,9 @@ uploads reach READY through S3 -> SNS -> the signature-checked webhook, the buck
 anonymous access, signed URLs expire, and a clip was played in a browser. Local development
 stays on MinIO; `docker-compose.s3.yaml` plus `.env.s3.local` switch the stack to S3. The
 lifecycle rule expiring `media/` objects tagged `vico-orphan=true` is installed but matches
-nothing, because no code sets that tag yet. CloudFront delivery remains outstanding.
+nothing, because no code sets that tag yet. With the `CLOUDFRONT_*` settings set, playback URLs
+are CloudFront signed URLs, verified on a real distribution (2026-12-21): playback works in a
+browser, and unsigned, expired and direct S3 requests return 403.
 
 Checked implementation items below mean the code exists, not that the complete
 deployed flow has passed integration testing. Source inspection confirms the
@@ -1096,13 +1099,34 @@ the opt-in `backend/tests/e2e/test_media_pipeline.py`; retry/dead-letter and rea
 ## Iteration 5 — Production Storage & Delivery
 
 * [x] Replace local MinIO configuration with production object storage (S3 + SNS verified live with the e2e and storage privacy tests; MinIO stays the local store).
-* [ ] Configure CDN delivery.
-* [ ] Configure signed media access.
+* [x] Configure CDN delivery.
+* [x] Configure signed media access.
 * [x] Validate storage lifecycle policies (rules installed on S3 and MinIO, `derived/` never matched; the `vico-orphan` expiry is inert until code sets the tag).
 * [x] Validate worker scaling (live `test_concurrent_uploads_spread_across_workers` and `test_duplicate_delivery_keeps_asset_ready` with `--scale worker=3`; prefetch stays 1, derived keys are deterministic and encodes byte-identical, `_guarded_transition` ignores replays).
 * [x] Validate RabbitMQ dead-letter handling (malformed, permanent and retries-exhausted jobs are rejected into `dlx.media.q`, transient ones back off and retry; worker and consumer unit tests plus the live `test_garbage_events_land_in_dead_letter_queue`; runbook in §7).
 * [x] Validate failure recovery (`/health` liveness and `/health/ready` readiness over Postgres/Redis/RabbitMQ returning 503 without details, verified live by stopping Redis; worker compose healthcheck on a broker-gated heartbeat file; a lifespan sweeper fails UPLOADED/TRANSCODING assets idle past `MEDIA_STUCK_UPLOADED_AFTER_SECONDS`/`MEDIA_STUCK_TRANSCODING_AFTER_SECONDS` with reason `PROCESSING_TIMEOUT` under a guarded transition, covered by `test_sweeper_fails_stuck_media_and_loses_to_late_events`).
 * [x] Validate observability (backend and worker log one JSON object per line via stdlib `logging` with a scrubbing formatter; backend lines carry `request_id` and the response an `X-Request-ID` header, worker lines carry `asset_id`; `test_log_hygiene.py` scans playback and webhook logs for tokens, signed URLs and storage keys. No metrics exporter is a dependency, so none was added: alert on the log fields in `docs/phase-5-notes.md`).
+
+---
+
+## Iteration 6 — Usable Product & Private Pilot
+
+Scope and acceptance checks for Iterations 6 and 7 are in `PLAN.md`.
+
+* [ ] Trainer approval, trainer list and names instead of IDs (Phase 8).
+* [ ] Rate limits and production safety checks for public sign-up (Phase 9).
+* [ ] Production deployment on one server with HTTPS and backups (Phase 10a).
+* [ ] Live verification and private pilot (Phase 10b).
+
+---
+
+## Iteration 7 — Public Launch
+
+* [ ] Email verification, password reset and review notifications through the notification worker (Phase 11).
+* [ ] Upload retry and abandoned-upload cleanup (Phase 12).
+* [ ] Submission and account deletion, data download and legal pages (Phase 13).
+* [ ] Landing page, onboarding, mobile layout and accessibility (Phase 14).
+* [ ] Security review, load test, restore test and launch (Phase 15).
 
 ---
 

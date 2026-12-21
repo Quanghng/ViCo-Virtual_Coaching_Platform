@@ -1,7 +1,7 @@
-# PLAN — finishing the roadmap
+# PLAN — road to public launch
 
-Source: `docs/ARCHITECTURE.md` §17 as of 2026-12-10. Iterations 1–4 are done.
-What remains is Iteration 5, plus some gaps carried over from Iterations 2–3.
+**Goal: open ViCo to the public as soon as possible, with a finished product.** Phases 1–7 built and
+verified the platform (`docs/ARCHITECTURE.md` §17, Iterations 1–5). Phases 8–15 are the launch path (Iterations 6–7).
 
 Each phase is sized for **one `/goal` run** and **one review of about 10 minutes**.
 Run them in order: later phases use the test harness and health checks from earlier ones.
@@ -15,19 +15,26 @@ Run them in order: later phases use the test harness and health checks from earl
 - [x] Phase 5 — Logging and metrics (done 2026-12-10)
 - [x] Phase 6a — Storage lifecycle, S3 config and SNS webhook signatures (code) (done 2026-12-10)
 - [x] Phase 6b — Verify against real S3 + SNS (done 2026-12-19)
-- [ ] Phase 7a — CloudFront delivery (code)
-- [ ] Phase 7b — Verify real CloudFront playback
-- [ ] B1 — Chat pagination
-- [ ] B2 — Upload retry/reset
-- [ ] B3 — Trainer discovery
-- [ ] B4 — `submission_updated` SSE event
-- [ ] B5 — Notification worker
+- [x] Phase 7a — CloudFront delivery (code) (done 2026-12-19)
+- [x] Phase 7b — Verify real CloudFront playback (done 2026-12-21)
+
+**Launch path**
+
+- [ ] Phase 8 — Trainer discovery and readable names
+- [ ] Phase 9 — Safe public sign-up
+- [ ] Phase 10a — Production deployment (code)
+- [ ] Phase 10b — Live and private pilot → **M1**
+- [ ] Phase 11 — Email: verification, password reset, "review ready"
+- [ ] Phase 12 — Upload recovery
+- [ ] Phase 13 — User data and legal pages
+- [ ] Phase 14 — Product finish → **M2**
+- [ ] Phase 15 — Public launch → **M3**
 
 ## Rules for every phase
 
 Paste these with each `/goal` (they repeat CLAUDE.md, but `/goal` runs are long):
 
-- Read `docs/ARCHITECTURE.md` §17 and the files listed under the phase first. Do only the phase's scope.
+- Read `docs/ARCHITECTURE.md` §17 and the files listed under the phase first. Do only the phase's scope. Ideas that don't serve the public launch go to "After launch", not into the phase.
 - Media bytes never pass through FastAPI. FFmpeg stays in `worker/`. Buckets stay private.
 - Every schema change needs an Alembic migration. New env vars go in `config.py` and `.env.example`.
 - Run the phase's "Done when" commands and paste their real output. Don't call a skipped test a pass.
@@ -280,15 +287,179 @@ The agent writes this checklist into `docs/phase-7-notes.md` and stops. Do all o
 
 ---
 
-## Backlog (not on the roadmap; one phase each, any order)
+# Road to public launch (Phases 8–15)
 
-**Max retries:** 2 each, except B2 with 3 (it touches guarded state transitions).
+Goal (decided 2026-12-22): open ViCo to the public as soon as possible, with a finished product rather than a demo.
 
-- **B1 — Chat pagination:** cursor pagination for `/conversations/{id}/messages` beyond 100 messages, plus "load older" in `ChatPanel`.
-- **B2 — Upload retry/reset:** let the owner reset a submission's FAILED or expired-PENDING source reservation and upload again, under a guarded transition.
-- **B3 — Trainer discovery:** a list of active trainers for clients, replacing the raw trainer UUID input.
+**How to choose work:** a task belongs before launch only if, without it, a new user can't complete sign up → choose a trainer → upload → get a review → chat, or launching would be unsafe or unlawful. Everything else goes to "After launch". No new infrastructure beyond what a phase lists.
+
+| Milestone | Reached after | Meaning |
+|---|---|---|
+| **M1 — Private pilot** | Phase 10b | ViCo is online; 1 trainer and 3–5 clients use it with real clips |
+| **M2 — Feature complete** | Phase 14 | Nothing a public user needs is missing |
+| **M3 — Public launch** | Phase 15 | Sign-up is announced publicly |
+
+Pilot feedback goes into Phase 14 if it blocks or confuses users, otherwise into "After launch".
+
+## Phase 8 — Trainer discovery and readable names
+
+Today a client must paste a trainer's UUID, and pages show IDs instead of people.
+
+**Scope**
+- Trainer approval: a migration adds the approval state. Trainers who already exist become approved, new ones start unapproved. An admin approves them from the `/admin` board through an admin-only endpoint.
+- `GET /api/v1/trainers`: active, approved trainers with name, specialization and bio. Never emails. Creating a submission for an unapproved trainer is refused.
+- Trainers can edit their own name, specialization and bio on the Account page. A name is required for new sign-ups.
+- The submission form uses a trainer picker, and submission pages show names instead of IDs.
+
+**Out of scope:** search, filters, ratings, photos, availability.
+
+**Max retries:** 2.
+
+**Done when:**
+- API tests cover: only an admin can approve, unapproved and inactive trainers are neither listed nor selectable, no email in the trainer list.
+- The integration tests pass with `VICO_TEST_DATABASE=acp_test_db`, including the migration.
+- `npm test`, lint, `tsc` and Playwright pass, with a Playwright test that creates a submission through the picker.
+
+## Phase 9 — Safe public sign-up
+
+Must be done before the API is reachable from the internet.
+
+**Scope**
+- Rate limits on login, registration and upload requests, using the existing Redis. They return 429 with `Retry-After`, and the frontend shows a clear message.
+- Client IPs are read from the proxy header only when the request comes from our own proxy.
+- Emails are compared case-insensitively. A migration adds the unique index, and stops with a clear message if duplicates exist.
+- Production mode: API docs off, and startup fails on example secrets or a localhost CORS origin.
+
+**Out of scope:** CAPTCHA, two-factor login, social login.
+
+**Max retries:** 2.
+
+**Done when:** tests cover the limits, a spoofed proxy header, `A@x.com` against `a@x.com`, and the production startup checks. The backend and frontend suites pass.
+
+## Phase 10a — Production deployment (code)
+
+One server running Docker Compose. S3, SNS and CloudFront stay as verified in Phases 6–7.
+
+**Scope**
+- `backend/Dockerfile` and `frontend/Dockerfile`, non-root. A production Compose file with the API, frontend, worker, Postgres, Redis, RabbitMQ and a Caddy reverse proxy with automatic HTTPS. Only Caddy publishes ports.
+- The site and API share one domain (`/api` goes to the backend). SSE must stream through the proxy.
+- Migrations run once per deploy, before the API starts. Services restart after a reboot.
+- A nightly Postgres backup to a private S3 location that expires after 30 days, and a tested restore command.
+- `docs/deploy.md`: first deploy, update, rollback, restore.
+- The IAM, CORS and bucket files in `docs/aws/` updated for the production domain and a separate production bucket.
+
+**Out of scope:** Kubernetes, multiple servers, blue/green deploys, metrics dashboards, creating any cloud resource.
+
+**Max retries:** 3.
+
+**Done when:** the production stack starts locally from a clean checkout, `/health/ready` returns 200 through Caddy, an SSE event arrives through Caddy, only Caddy publishes ports, and a backup restores into an empty database (output pasted).
+
+### 🛑 Checkpoint 10 — you (≈ 1 h)
+
+1. Get a domain and a Linux server with Docker (start with 2 vCPU and 4 GB RAM; transcoding uses the most), and point the domain at it.
+2. Create the production bucket, SNS topic, CloudFront distribution and IAM user, as in Checkpoints 6 and 7.
+3. Put the production settings on the server. Use new secrets, not the local ones.
+4. Follow `docs/deploy.md` for the first deploy, then subscribe the webhook URL to the SNS topic.
+
+## Phase 10b — Live and private pilot (after Checkpoint 10)
+
+**Scope**
+- Check the live site: HTTPS, health, upload, processing, playback, review, chat, live updates, and that services come back after a reboot.
+- An external uptime check on `/health/ready` that alerts you.
+- `docs/pilot.md`: how to invite people, reset a password by hand, and collect feedback.
+
+**Max retries:** 2.
+
+**Done when:** you've completed the whole journey on the live domain with one client and one trainer account, from a phone and a computer. **M1 reached: start the pilot, and keep going with Phase 11 while it runs.**
+
+## Phase 11 — Email: verification, password reset, "review ready"
+
+**Scope**
+- The notification worker from §8.2, consuming `notify.events` and sending through SMTP settings, so the provider can be changed. Local development uses a mail catcher. This replaces B5.
+- Email verification. Unverified users can sign in but can't create submissions or upload. Existing accounts count as verified.
+- Password reset with a single-use link that expires. The response never reveals whether an account exists, and a reset ends existing sessions.
+- A "your review is ready" email to the client and a "new submission" email to the trainer.
+- Tokens are stored hashed and never logged.
+
+**Out of scope:** marketing email, push notifications, per-event preferences.
+
+**Max retries:** 3. **Human step:** choose the email provider and set up its DNS records (SPF, DKIM).
+
+**Done when:** tests cover expired, reused and unknown tokens, and duplicate events don't send twice. All four emails arrive in the local mail catcher, and one arrives in a real inbox from production.
+
+## Phase 12 — Upload recovery
+
+A failed upload is a dead end today. This is B2.
+
+**Scope**
+- The owner can retry a FAILED or expired upload on the same submission, under a guarded transition. Late events from the old attempt are ignored.
+- The upload form checks type, size and clip length first, and failure reasons are shown in plain language with a next step.
+- Uploads that never became a submission's clip are cleaned up, which closes the inert `vico-orphan` rule gap.
+
+**Max retries:** 3 (guarded state transitions).
+
+**Done when:** integration tests cover retry, a late event from the first attempt, two retries at once, and quota after a retry. The live pipeline test passes, including fail → retry → READY.
+
+## Phase 13 — User data and legal pages
+
+Clips show identifiable people, so users must be able to remove them.
+
+**Scope**
+- Clients can delete a submission: rows, source clip and derived files. Users can delete their account, and an admin can deactivate one.
+- Storage deletion is retried until it succeeds, so a storage error never leaves clips behind silently.
+- Users can download their own account data.
+- Privacy policy and terms pages, linked at sign-up, with the acceptance recorded.
+
+**Out of scope:** a cookie banner, unless non-essential cookies are added.
+
+**Max retries:** 3. **Human step:** review the legal texts, or have a professional do it. The agent only writes a draft.
+
+**Done when:** integration tests show that deletion removes every row and object, one user can't delete another's data, and a failed storage delete is retried. A deleted clip can no longer be played.
+
+## Phase 14 — Product finish
+
+Uses the pilot feedback. This phase changes the interface, not the architecture.
+
+**Scope**
+- A public landing page saying what ViCo is, with sign-up for clients and trainers. Today `/` redirects to the submission list.
+- Navigation for each role: no "Users" link for non-admins, and no "Standalone upload".
+- First steps for new clients and trainers, plus useful empty, loading and error states on every page.
+- One consistent visual style, usable on a phone, including recording and uploading a clip.
+- Accessibility basics: keyboard use, labels, contrast, focus.
+- The blocking issues from the pilot.
+
+**Out of scope:** dark-mode redesign, animations, a mobile app.
+
+**Max retries:** 2.
+
+**Done when:** Playwright covers the full client and trainer journeys at phone and desktop sizes, an automated accessibility check finds no serious issues, and you've approved the screens. **M2 reached.**
+
+## Phase 15 — Public launch
+
+**Scope**
+- A security review of the whole app, fixing everything serious.
+- A small load test on production for the expected first users: API latency and queue time for uploads sent together.
+- A backup restored from production, and the alerts tested.
+- A support contact on the site, and a one-page incident guide.
+
+**Max retries:** 2.
+
+### 🛑 Checkpoint 15 — you
+
+Someone who has never seen ViCo completes the whole journey without help. Then you decide to launch.
+
+**Done when:** no serious security finding is open, the restore and alert tests pass (output pasted), and Checkpoint 15 is done. **M3 reached.**
+
+---
+
+## After launch (choose by user demand)
+
+- **B1 — Chat pagination:** cursor pagination for `/conversations/{id}/messages` beyond 100 messages, plus "load older" in `ChatPanel`. Do this earlier if a pilot conversation gets close to 100 messages.
 - **B4 — `submission_updated` SSE event:** reduces polling, as §9 suggests.
-- **B5 — Notification worker (`notify.events`):** a separate lightweight worker for "review ready" emails (§8.2).
+- **Payments:** decide after the pilot whether trainers or ViCo charge, and how.
+- Trainer search and ratings, voice or video feedback, a mobile app, more servers.
+
+B2, B3 and B5 are now Phases 12, 8 and 11.
 
 ## Suggested `/goal` lines
 
@@ -314,4 +485,10 @@ Paste one line per run:
 /goal I confirm Checkpoint 7 is done. Phase 7b of PLAN.md is done: the read-only AWS checks pass, its "Done when" checks pass with real output pasted, I have confirmed browser playback, §17 is updated, .env is back on MinIO, and docs/phase-7-notes.md is updated. If a checkpoint item is missing, stop and list it. Its Progress box in PLAN.md is ticked. Follow "Rules for every phase". Max 2 retries, then stop and report BLOCKED.
 ```
 
-For a backlog item, use the same line with "Backlog item B<n>" and its retry count. Review each phase (`git diff` plus the notes file), commit it, then start the next.
+**Phases 8–15** use one line. Fill in the phase number and its **Max retries**:
+```
+/goal Phase <N> of PLAN.md is done: its "Done when" checks pass with real output pasted, §17 is updated, and docs/phase-<N>-notes.md exists. If the phase has a checkpoint or human step, its checklist is written and printed, then STOP and wait for me. Its Progress box in PLAN.md is ticked. Follow "Rules for every phase". Max <R> retries, then stop and report BLOCKED.
+```
+For 10b, start the line with "I confirm Checkpoint 10 is done."
+
+Review each phase (`git diff` plus the notes file), commit it, then start the next.
