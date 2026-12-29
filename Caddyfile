@@ -1,0 +1,20 @@
+{
+	log {
+		# Error logs contain the request URI; stream and playback tickets are credentials.
+		format filter {
+			wrap json
+			fields {
+				request>uri query {
+					replace ticket REDACTED
+				}
+			}
+		}
+	}
+}
+
+{$DOMAIN} {
+	@backend path /api/* /health/ready
+	# Caddy flushes text/event-stream at once, and replaces any X-Forwarded-For sent by the visitor.
+	reverse_proxy @backend api:8000
+	reverse_proxy frontend:3000
+}

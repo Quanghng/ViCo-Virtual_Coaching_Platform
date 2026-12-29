@@ -2,7 +2,7 @@
   "CORSRules": [
     {
       "ID": "browser-upload",
-      "AllowedOrigins": ["https://<frontend-origin>"],
+      "AllowedOrigins": ["https://<your-domain>"],
       "AllowedMethods": ["PUT"],
       "AllowedHeaders": ["content-type"],
       "ExposeHeaders": ["ETag"],

@@ -400,6 +400,8 @@ later assignment/account change, but new segment redirects recheck access.
 ```text
 video-analyze-platform/
 ├── docker-compose.yaml     # PostgreSQL, Redis, MinIO, RabbitMQ
+├── docker-compose.prod.yaml # production stack behind Caddy (docs/deploy.md)
+├── backup/                 # nightly PostgreSQL dump to S3, and restore
 ├── .env / .env.example     # shared infrastructure config
 ├── backend/                # FastAPI control plane (app/, alembic/)
 ├── frontend/               # Next.js App Router client

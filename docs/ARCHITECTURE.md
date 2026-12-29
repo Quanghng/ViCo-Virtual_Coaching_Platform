@@ -922,12 +922,12 @@ The following roadmap describes the recommended implementation order.
 
 ### Next Step
 
-Iterations 1-5 and PLAN.md Phases 1-9 are complete: the pipeline is verified against
+Iterations 1-5 and PLAN.md Phases 1-10a are complete: the pipeline is verified against
 real Amazon S3, SNS and CloudFront. The priority is now a public launch as soon as possible with
-a finished product (decided 2026-12-22). Next: PLAN.md Phase 10a, production deployment (code),
-then Phases 10b-15 in order. Work that doesn't serve the launch waits until after it.
+a finished product (decided 2026-12-22). Next: Checkpoint 10 (domain, server and AWS
+resources, done by a human with `docs/deploy.md`), then PLAN.md Phases 10b-15 in order. Work that doesn't serve the launch waits until after it.
 
-### Current Status (2026-12-22)
+### Current Status (2026-12-29)
 
 The foundation and the initial Submission backend are implemented, including
 per-user upload quota enforcement. The current
@@ -948,6 +948,11 @@ Redis (429 with `Retry-After`; limits are not enforced while Redis is down), and
 and compared regardless of case (`ix_users_email_lower`). `X-Forwarded-For` is read only when the
 request comes from an address in `TRUSTED_PROXY_IPS`. `APP_ENV=production` turns the API docs off
 and refuses to start with example secrets, a localhost CORS origin or no trusted proxy.
+Production deployment code exists and was verified locally, not yet on a real server:
+`docker-compose.prod.yaml` runs everything on one server behind Caddy, the only service that
+publishes ports. Migrations run before the API starts, and a `backup` service writes a nightly
+PostgreSQL dump to `backups/` in the media bucket with its own IAM user (expires after 30 days).
+Deploy, update, rollback and restore: `docs/deploy.md`.
 Storage privacy is verified: `media_updated` SSE events no longer carry
 `playback_key`/`thumbnail_key`, a unit test keeps storage keys out of every API
 response and event schema (the uploader's own `UploadTicket.storage_key` is the
@@ -1133,7 +1138,7 @@ Scope and acceptance checks for Iterations 6 and 7 are in `PLAN.md`.
 
 * [x] Trainer approval, trainer list and names instead of IDs (Phase 8; PostgreSQL API tests in `test_submissions.py`, Playwright picker test).
 * [x] Rate limits and production safety checks for public sign-up (Phase 9; `test_rate_limits_api.py`, and `test_safe_signup.py` on real PostgreSQL and Redis).
-* [ ] Production deployment on one server with HTTPS and backups (Phase 10a).
+* [x] Production deployment code for one server with HTTPS and backups (Phase 10a; verified locally through Caddy, see `docs/phase-10a-notes.md`).
 * [ ] Live verification and private pilot (Phase 10b).
 
 ---

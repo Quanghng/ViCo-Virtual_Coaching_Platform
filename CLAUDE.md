@@ -20,6 +20,8 @@ Read `docs/ARCHITECTURE.md` before cross-service changes. If a request conflicts
 
 ## Commands
 
+Production: `docker-compose.prod.yaml` + `Caddyfile` + `.env.production`; see `docs/deploy.md`.
+
 Infra (Postgres, Redis, MinIO, RabbitMQ, worker): `docker compose up -d` from the repo root. Config comes from the root `.env` (copy `.env.example`). `JWT_SECRET_KEY` and `STORAGE_WEBHOOK_TOKEN` are required and must be ≥32 chars.
 
 Backend (run from `backend/`; use the venv, the system Python has no deps):

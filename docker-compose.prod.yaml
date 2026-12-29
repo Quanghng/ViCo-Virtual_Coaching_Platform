@@ -1,0 +1,189 @@
+# Production stack for one server. Settings come from .env.production (copy .env.production.example):
+# docker compose --env-file .env.production -f docker-compose.prod.yaml up -d --build
+name: vico-prod
+
+x-backend: &backend
+  image: vico-backend
+  build:
+    context: ./backend
+  env_file: .env.production
+  environment: &backend-env
+    APP_ENV: production
+    POSTGRES_HOST: postgres
+    POSTGRES_PORT: 5432
+    REDIS_HOST: redis
+    REDIS_PORT: 6379
+    RABBITMQ_HOST: rabbitmq
+    RABBITMQ_PORT: 5672
+    CORS_ORIGINS: '["https://${DOMAIN:?}"]'
+    TRUSTED_PROXY_IPS: 10.200.0.2
+
+services:
+  # The only service that publishes ports.
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Certificates: losing this volume means requesting new ones, which is rate limited.
+      - caddy_data:/data
+    depends_on:
+      - api
+      - frontend
+    networks:
+      default:
+        ipv4_address: 10.200.0.2
+
+  frontend:
+    build:
+      context: ./frontend
+    restart: unless-stopped
+
+  api:
+    <<: *backend
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready', timeout=5)"]
+      interval: 15s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  migrate:
+    <<: *backend
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: ./worker
+    restart: unless-stopped
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    # Listed one by one: the worker must not receive database or JWT settings.
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:?}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:?}
+      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:?}
+      S3_REGION: ${S3_REGION:?}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?}
+      S3_MEDIA_BUCKET: ${S3_MEDIA_BUCKET:?}
+      S3_USE_PATH_STYLE: ${S3_USE_PATH_STYLE:?}
+    stop_grace_period: 330s
+    healthcheck:
+      # The worker touches this file every 10s while its broker connection is up.
+      test: ["CMD", "python", "-c", "import os, sys, time; sys.exit(time.time() - os.path.getmtime('/tmp/worker.alive') > 30)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          # Below the server's 2 CPUs, so a transcode cannot starve the API.
+          cpus: "1.5"
+          memory: 2g
+
+  postgres:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: ${POSTGRES_DB:?}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:?} -d ${POSTGRES_DB:?}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # Nightly dump to s3://$S3_MEDIA_BUCKET/backups/. Restore: docs/deploy.md.
+  backup:
+    build:
+      context: ./backup
+    restart: unless-stopped
+    init: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:?}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?}
+      PGDATABASE: ${POSTGRES_DB:?}
+      BUCKET: ${S3_MEDIA_BUCKET:?}
+      AWS_ENDPOINT_URL: ${S3_ENDPOINT_URL:?}
+      AWS_DEFAULT_REGION: ${S3_REGION:?}
+      AWS_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY_ID:?}
+      AWS_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_ACCESS_KEY:?}
+    healthcheck:
+      test: ["CMD", "test", "!", "-e", "/tmp/backup.failed"]
+      interval: 60s
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?}"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:?}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    restart: unless-stopped
+    # The data directory is named after the host, so it must not change between containers.
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:?}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:?}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+volumes:
+  caddy_data:
+  postgres_data:
+  redis_data:
+  rabbitmq_data:
+
+networks:
+  default:
+    ipam:
+      config:
+        # Caddy keeps 10.200.0.2 (TRUSTED_PROXY_IPS); the others get addresses from ip_range.
+        - subnet: 10.200.0.0/24
+          ip_range: 10.200.0.128/25
