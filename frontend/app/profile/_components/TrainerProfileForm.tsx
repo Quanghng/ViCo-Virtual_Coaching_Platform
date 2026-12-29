@@ -2,9 +2,11 @@
 
 import type { FormEvent } from "react";
 
+import { Button } from "@/components/Button";
+import { Message } from "@/components/Message";
 import { trainerErrorMessage, useTrainerProfile, useUpdateTrainerProfile } from "@/lib/hooks/useTrainers";
 
-const field = "w-full rounded border p-2";
+const field = "w-full field";
 
 export function TrainerProfileForm({ userId }: { userId: string }) {
   const profile = useTrainerProfile(userId);
@@ -22,12 +24,12 @@ export function TrainerProfileForm({ userId }: { userId: string }) {
   }
 
   if (profile.isPending) return <p role="status">Loading trainer profile...</p>;
-  if (!profile.data) return <p role="alert" className="text-red-600">{trainerErrorMessage(profile.error)}</p>;
+  if (!profile.data) return <Message tone="error">{trainerErrorMessage(profile.error)}</Message>;
 
   return (
-    <section aria-labelledby="trainer-profile" className="space-y-3 rounded border p-4">
-      <h2 id="trainer-profile" className="text-lg font-medium">Trainer profile</h2>
-      <p className="text-sm text-gray-600">
+    <section aria-labelledby="trainer-profile" className="space-y-3 card">
+      <h2 id="trainer-profile">Trainer profile</h2>
+      <p className="text-sm text-muted">
         {profile.data.is_approved
           ? "You are approved. Clients see this profile when they choose a trainer."
           : "Waiting for approval. Clients can choose you once an administrator approves your account."}
@@ -45,11 +47,11 @@ export function TrainerProfileForm({ userId }: { userId: string }) {
           <span>Bio</span>
           <textarea name="bio" className={field} defaultValue={profile.data.bio ?? ""} maxLength={2000} rows={4} />
         </label>
-        <button type="submit" disabled={update.isPending} className="rounded bg-black px-4 py-2 text-white disabled:opacity-50">
+        <Button variant="primary" type="submit" disabled={update.isPending}>
           {update.isPending ? "Saving..." : "Save profile"}
-        </button>
+        </Button>
         {update.isSuccess && <p role="status" className="text-sm">Profile saved.</p>}
-        {update.isError && <p role="alert" className="text-red-600">{trainerErrorMessage(update.error)}</p>}
+        {update.isError && <Message tone="error">{trainerErrorMessage(update.error)}</Message>}
       </form>
     </section>
   );

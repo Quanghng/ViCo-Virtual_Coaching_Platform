@@ -1,0 +1,48 @@
+# ViCo design guide: "Timeline"
+
+Chosen 2026-12-29 (direction C in `docs/phase-D1-notes.md`). Values live in `app/globals.css`; this page says how to use them.
+
+## Who and what
+People film themselves doing something and ask a trainer for feedback. Badminton comes first, then gym, other sports, maybe yoga or cooking. The one thing every clip shares is **time**, so time is the visual motif: the ruler under the video, and notes tied to a moment.
+
+- **Mood:** premium and minimal, with some athletic energy. The energy comes from wide bold headings and cobalt, not decoration.
+- **Neutral:** no motif, icon or wording from one category. Say "clip", "note", "review"; never "set", "rep" or "rally". Sample content uses badminton.
+- **Later:** a category may change the accent colour, pictures and example text. Layout and components stay the same.
+
+## Colour
+Use the Tailwind names (`bg-panel`, `text-muted`), never a hex value or a `gray-*` class.
+
+| Token | Use |
+|---|---|
+| `background`, `foreground` | Page and text |
+| `muted` | Secondary text |
+| `panel` | Cards, received messages, hover |
+| `line`, `control` | Dividers; borders of anything you can operate (3:1 contrast) |
+| `accent`, `accent-hover`, `on-accent` | Primary action, current place, timeline marker |
+| `selected` | Selected note, own messages |
+| `danger` | Errors and failures only |
+
+- Both themes follow the system setting. **Light is the main theme**: landing page and screenshots use it.
+- Working screens stay white and calm. Large cobalt areas are for the landing page, sign-in and empty screens.
+- Never signal with colour alone: a status has an icon and a label.
+
+## Type
+Archivo for everything. `h1` and `h2` are styled globally (bold, 125% width), so they need no classes. Body is 16px, secondary text 14px, nothing below 12px. Sentence case.
+
+## Shape and space
+- Radius: 8px (`rounded-lg`) for controls, 12px (`rounded-xl`) for cards and video. No shadows or gradients.
+- Use a card only for something that stands apart. Otherwise separate with space or a `line`.
+- Page gutter 16px on phones, 32px from `sm`. Tailwind's spacing scale, no custom values.
+
+## Components (`components/`)
+- `Button`: one `primary` per form or view, `secondary` for the rest, `icon` with an `aria-label`. At least 44px high.
+- `StatusBadge`: every submission status.
+- `Message`: `error` is announced to screen readers; `empty` says what is missing and, where possible, what to do.
+- `SiteNav`: links per role.
+- `field` and `card` are CSS utilities for native inputs and boxes.
+
+Add a shared component only when a second screen needs it.
+
+## Words and motion
+- Say what happens: "Submit review", not "OK". Errors say what went wrong and what to do.
+- Motion only answers an action (marker moves, colour changes). Reduced motion is respected globally.

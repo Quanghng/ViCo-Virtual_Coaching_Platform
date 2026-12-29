@@ -928,8 +928,12 @@ The following roadmap describes the recommended implementation order.
 
 Iterations 1-5 and PLAN.md Phases 1-10a are complete: the pipeline is verified against
 real Amazon S3, SNS and CloudFront. The priority is now a public launch as soon as possible with
-a finished product (decided 2026-12-22). Next: Checkpoint 10 (domain, server and AWS
-resources, done by a human with `docs/deploy.md`), then PLAN.md Phases 10b-15 in order. Work that doesn't serve the launch waits until after it.
+a finished product (decided 2026-12-22). The application works end to end in local development, so
+the current priority is the design of the whole interface (decided 2026-12-29): PLAN.md Phases
+D1-D3. D1 is done (`frontend/DESIGN.md`, tokens, shared components, role-based navigation); D2 is next. They change only the presentation layer in `frontend/`, not the
+boundaries, API contracts or data hooks described here. After that: Phases 10b-15 in order.
+Checkpoint 10 (domain, server and AWS resources, done by a human with `docs/deploy.md`) can be done
+during the design phases and must be finished before 10b. Work that doesn't serve the launch waits until after it.
 
 ### Current Status (2026-12-29)
 
@@ -1004,6 +1008,8 @@ user ID and refreshed on mount, focus, reconnection, SSE connection, and media
 events. Lists poll every five seconds; detail polling stops at terminal states.
 Transient failures retain polling; authorization/not-found errors stop it.
 Owner-only draft upload controls preserve the one-source reservation contract.
+Navigation shows each role only its own links (`frontend/components/SiteNav.tsx`); `/admin` and
+`/upload` keep their routes, and the backend still enforces access.
 There is no upload retry/reset API for a reserved submission.
 
 Frontend unit/component tests are in `frontend/tests/`; desktop/mobile browser
@@ -1143,6 +1149,9 @@ Scope and acceptance checks for Iterations 6 and 7 are in `PLAN.md`.
 * [x] Trainer approval, trainer list and names instead of IDs (Phase 8; PostgreSQL API tests in `test_submissions.py`, Playwright picker test).
 * [x] Rate limits and production safety checks for public sign-up (Phase 9; `test_rate_limits_api.py`, and `test_safe_signup.py` on real PostgreSQL and Redis).
 * [x] Production deployment code for one server with HTTPS and backups (Phase 10a; verified locally through Caddy, see `docs/phase-10a-notes.md`).
+* [x] Design direction, tokens, shared components and role-based navigation (Phase D1; see `frontend/DESIGN.md`).
+* [ ] Core journey design: submission list, upload, review workspace, chat (Phase D2; current priority).
+* [ ] Landing page, onboarding, remaining screens and accessibility (Phase D3).
 * [ ] Live verification and private pilot (Phase 10b).
 
 ---
@@ -1152,7 +1161,7 @@ Scope and acceptance checks for Iterations 6 and 7 are in `PLAN.md`.
 * [ ] Email verification, password reset and review notifications through the notification worker (Phase 11).
 * [ ] Upload retry and abandoned-upload cleanup (Phase 12).
 * [ ] Submission and account deletion, data download and legal pages (Phase 13).
-* [ ] Landing page, onboarding, mobile layout and accessibility (Phase 14).
+* [ ] Pilot fixes, and the Phase 11-13 screens brought to the same design and accessibility level (Phase 14).
 * [ ] Security review, load test, restore test and launch (Phase 15).
 
 ---

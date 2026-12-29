@@ -3,6 +3,8 @@
 **Goal: open ViCo to the public as soon as possible, with a finished product.** Phases 1–7 built and
 verified the platform (`docs/ARCHITECTURE.md` §17, Iterations 1–5). Phases 8–15 are the launch path (Iterations 6–7).
 
+**Current priority (decided 2026-12-29): design and polish the whole interface, Phases D1–D3, before going live with Phase 10b.**
+
 Each phase is sized for **one `/goal` run** and **one review of about 10 minutes**.
 Run them in order: later phases use the test harness and health checks from earlier ones.
 
@@ -23,6 +25,9 @@ Run them in order: later phases use the test harness and health checks from earl
 - [x] Phase 8 — Trainer discovery and readable names (done 2026-12-22)
 - [x] Phase 9 — Safe public sign-up (done 2026-12-22)
 - [x] Phase 10a — Production deployment (code) (done 2026-12-29)
+- [x] Phase D1 — Design direction and foundations (done 2026-12-29)
+- [ ] Phase D2 — Core journey design ← **current priority**
+- [ ] Phase D3 — Remaining screens and final polish
 - [ ] Phase 10b — Live and private pilot → **M1**
 - [ ] Phase 11 — Email: verification, password reset, "review ready"
 - [ ] Phase 12 — Upload recovery
@@ -291,7 +296,7 @@ The agent writes this checklist into `docs/phase-7-notes.md` and stops. Do all o
 
 Goal (decided 2026-12-22): open ViCo to the public as soon as possible, with a finished product rather than a demo.
 
-**How to choose work:** a task belongs before launch only if, without it, a new user can't complete sign up → choose a trainer → upload → get a review → chat, or launching would be unsafe or unlawful. Everything else goes to "After launch". No new infrastructure beyond what a phase lists.
+**How to choose work:** a task belongs before launch only if, without it, a new user can't complete sign up → choose a trainer → upload → get a review → chat, or launching would be unsafe or unlawful. Everything else goes to "After launch". The design phases D1–D3 are the one agreed exception. No new infrastructure beyond what a phase lists.
 
 | Milestone | Reached after | Meaning |
 |---|---|---|
@@ -361,7 +366,61 @@ One server running Docker Compose. S3, SNS and CloudFront stay as verified in Ph
 3. Put the production settings on the server. Use new secrets, not the local ones.
 4. Follow `docs/deploy.md` for the first deploy, then subscribe the webhook URL to the SNS topic.
 
-## Phase 10b — Live and private pilot (after Checkpoint 10)
+## Design phases D1–D3 (current priority)
+
+Decided 2026-12-29: ViCo works end to end in local development, so the whole interface is designed and polished **before** going live. These phases take over the visual work that was in Phase 14. Checkpoint 10 (domain, server, AWS) is a human task and can be done meanwhile.
+
+**Rules for D1–D3** (on top of the rules for every phase)
+- Only `frontend/` changes, plus docs. No changes to `backend/`, `worker/`, API contracts or the database.
+- `frontend/lib/` (API client, auth, hooks) stays as it is. In particular, `useMediaPlayback` and `useMediaUpload` keep their behaviour. A screen that seems to need a change there is reported, not worked around.
+- The existing Vitest and Playwright tests are the safety net: labels, roles and button names they use stay the same. If a wording or navigation change makes a test edit necessary, change only that selector and list it in the notes. Never drop an assertion.
+- Native `<select>`, `<input>` and `<video>` stay, restyled. No component library or animation library; Tailwind 4 and `lucide-react` are enough.
+- The design stays category-neutral (decided 2026-12-29): badminton comes first, then gym, other sports, maybe yoga or cooking. No motif, icon or wording from one category in the shared interface. Separate designs per category come later.
+- Colours, type, spacing and radii come from tokens in `app/globals.css`, never one-off values in a component.
+
+### Phase D1 — Design direction and foundations
+
+**Scope**
+- `frontend/DESIGN.md` (about one page): audience, tone, palette, type scale, spacing, component rules, light and dark themes (decided 2026-12-29: both, following the system setting; the more striking one is the main theme for the landing page and screenshots).
+- Two or three visual directions, each shown on the submission detail screen, at phone and desktop width.
+- 🛑 **HUMAN CHECKPOINT:** I pick one direction. Nothing in the app is restyled before that.
+- Tokens in `globals.css` (this also fixes the body font, which is Arial although Geist is loaded) and a few shared components in `frontend/components/`, only those used at least twice: button, field, status badge, card, message for empty/error states.
+- App shell: navigation per role (no "Users" link for non-admins, no "Standalone upload"; the routes stay), signed-in state, phone layout.
+
+**Max retries:** 2.
+
+**Done when:** I've chosen the direction, `DESIGN.md` describes it, the shell uses it, and `npm test`, lint, `tsc`, `npm run build` and Playwright pass.
+
+### Phase D2 — Core journey
+
+**Scope**
+- Submission detail as a review workspace: the video is the main element, with review and chat beside it on desktop and below it on a phone.
+- Reviewing without typing seconds: the trainer fills an annotation's time from the player's current position, and clicking an annotation's time seeks the video. Times read as `0:02.5`. The API still receives seconds.
+- The timeline: a time ruler under the video with a marker per note, as chosen in D1. Markers sit on one row, and a label that would overlap the previous one moves down a row.
+- Submission list: thumbnail-free cards or rows with clear status, and the new-submission form with a readable trainer choice.
+- Upload: clear drop/select area, progress and processing steps in plain language, camera recording from a phone through the native file input.
+- Loading, empty and error states on each of these screens.
+
+**Out of scope:** upload retry (Phase 12), thumbnails in lists (the API doesn't return them there), new endpoints.
+
+**Max retries:** 2.
+
+**Done when:** the suites above pass, new tests cover filling the time from the player and seeking from an annotation, and I've approved phone and desktop screenshots for client and trainer.
+
+### Phase D3 — Remaining screens and final polish
+
+**Scope**
+- Public landing page saying what ViCo is, with sign-up for clients and trainers. Signed-in users still land on their submissions.
+- Sign-in and sign-up, account, trainer profile, admin board, not-found page, page titles and favicon.
+- First steps for new clients and trainers, including a trainer waiting for approval.
+- Accessibility: keyboard use, labels, contrast, focus, reduced motion. An automated check (axe) in Playwright.
+- One consistency pass over every screen against `DESIGN.md`.
+
+**Max retries:** 2.
+
+**Done when:** the suites pass, axe finds no serious issue on any screen at phone and desktop sizes, one real clip goes through the whole journey on the local stack, and I've approved the screens.
+
+## Phase 10b — Live and private pilot (after Checkpoint 10 and Phase D3)
 
 **Scope**
 - Check the live site: HTTPS, health, upload, processing, playback, review, chat, live updates, and that services come back after a reboot.
@@ -421,14 +480,11 @@ Clips show identifiable people, so users must be able to remove them.
 Uses the pilot feedback. This phase changes the interface, not the architecture.
 
 **Scope**
-- A public landing page saying what ViCo is, with sign-up for clients and trainers. Today `/` redirects to the submission list.
-- Navigation for each role: no "Users" link for non-admins, and no "Standalone upload".
-- First steps for new clients and trainers, plus useful empty, loading and error states on every page.
-- One consistent visual style, usable on a phone, including recording and uploading a clip.
-- Accessibility basics: keyboard use, labels, contrast, focus.
+- The visual style, landing page, navigation, first steps and accessibility basics are done in Phases D1–D3.
+- The screens added by Phases 11–13 (email verification, password reset, upload retry, deletion, legal pages) follow `frontend/DESIGN.md` and pass the same accessibility check.
 - The blocking issues from the pilot.
 
-**Out of scope:** dark-mode redesign, animations, a mobile app.
+**Out of scope:** a mobile app.
 
 **Max retries:** 2.
 

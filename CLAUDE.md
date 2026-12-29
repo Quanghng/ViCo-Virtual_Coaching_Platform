@@ -61,6 +61,7 @@ Worker: `docker compose up -d --build worker`; tests are in `worker/tests/`. The
 
 ## Frontend conventions
 
+- The look follows `frontend/DESIGN.md`: colours come from the tokens in `app/globals.css`, shared components live in `components/`.
 - All API access goes through `lib/api/client.ts` plus React Query hooks in `lib/hooks/`. Components don't call Axios directly.
 - Uploads use `useMediaUpload()` and playback uses `useMediaPlayback()`. Signed URLs stay in memory and are never persisted or logged.
 - HTTP status → user message mapping lives in `submissionErrorMessage` (`lib/hooks/useSubmissions.ts`). Update it when the backend adds a status code.

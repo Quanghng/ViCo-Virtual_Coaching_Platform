@@ -2,6 +2,8 @@
 
 import { RotateCw } from "lucide-react";
 
+import { Button } from "@/components/Button";
+import { Message } from "@/components/Message";
 import { useMediaPlayback } from "@/lib/hooks/useMediaPlayback";
 
 export function MediaPlayer({ assetId, userId }: { assetId: string; userId: string }) {
@@ -13,8 +15,8 @@ export function MediaPlayer({ assetId, userId }: { assetId: string; userId: stri
       {loading && <p role="status" className="mt-2 text-sm">Loading clip...</p>}
       {error && (
         <div className="mt-3 flex flex-wrap items-center gap-3">
-          <p role="alert" className="text-sm text-red-600">{error}</p>
-          <button type="button" onClick={retry} className="inline-flex items-center gap-2 rounded border px-3 py-2 text-sm"><RotateCw size={16} aria-hidden="true" />Retry playback</button>
+          <Message tone="error" className="text-sm">{error}</Message>
+          <Button onClick={retry}><RotateCw size={16} aria-hidden="true" />Retry playback</Button>
         </div>
       )}
     </div>

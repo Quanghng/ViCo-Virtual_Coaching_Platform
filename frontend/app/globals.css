@@ -1,26 +1,113 @@
 @import "tailwindcss";
 
+/* Every colour in the app comes from here. See DESIGN.md. */
 :root {
+  color-scheme: light dark;
   --background: #ffffff;
-  --foreground: #171717;
+  --foreground: #10131c;
+  --muted: #5a606e;
+  --panel: #eef0f4;
+  --line: #c3c8d2;
+  --control: #7d8494;
+  --accent: #1f3bff;
+  --accent-hover: #1730d6;
+  --on-accent: #ffffff;
+  --selected: #e6eaff;
+  --danger: #b3261e;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #14161c;
+    --foreground: #f3f5fa;
+    --muted: #a9b0c0;
+    --panel: #242834;
+    --line: #485064;
+    --control: #7a839b;
+    --accent: #8c9cff;
+    --accent-hover: #a5b2ff;
+    --on-accent: #10131c;
+    --selected: #2a3260;
+    --danger: #ff9b92;
+  }
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-muted: var(--muted);
+  --color-panel: var(--panel);
+  --color-line: var(--line);
+  --color-control: var(--control);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-on-accent: var(--on-accent);
+  --color-selected: var(--selected);
+  --color-danger: var(--danger);
+  --font-sans: var(--font-archivo), Arial, sans-serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@layer base {
+  * {
+    border-color: var(--line);
+  }
+
+  body {
+    background: var(--background);
+    color: var(--foreground);
+  }
+
+  h1,
+  h2 {
+    font-weight: 700;
+    font-stretch: 125%;
+    text-wrap: balance;
+  }
+
+  h1 {
+    font-size: clamp(1.75rem, 1.4rem + 1.6vw, 2.5rem);
+    line-height: 1.08;
+    letter-spacing: -0.03em;
+  }
+
+  h2 {
+    font-size: 1.1875rem;
+    line-height: 1.25;
+  }
+
+  ::placeholder {
+    color: var(--muted);
+    opacity: 1;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      transition-duration: 0.01ms !important;
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+    }
   }
 }
 
-body {
+/* Text inputs, selects and textareas. 16px text stops iOS from zooming in on focus. */
+@utility field {
+  min-height: 2.75rem;
+  border: 1px solid var(--control);
+  border-radius: var(--radius-lg);
   background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  padding: 0.5rem 0.75rem;
+  font-size: 1rem;
+}
+
+@utility card {
+  border-radius: var(--radius-xl);
+  background: var(--panel);
+  padding: 1.25rem;
 }
