@@ -41,6 +41,8 @@ export function useLogout() {
   const queryClient = useQueryClient();
   return () => {
     clearAccessToken();
-    queryClient.clear();
+    queryClient.getMutationCache().clear();
+    // Unlike clear(), this also tells mounted screens that their data is gone.
+    void queryClient.resetQueries();
   };
 }

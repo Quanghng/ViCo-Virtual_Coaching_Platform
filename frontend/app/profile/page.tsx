@@ -35,6 +35,9 @@ export default function ProfilePage() {
         await register.mutateAsync({ email, password, full_name: fullName.trim(), role });
       }
       await login.mutateAsync({ email, password });
+      // The page stays mounted, so sign-out would show these to the next person.
+      setEmail("");
+      setPassword("");
       await queryClient.invalidateQueries({ queryKey: currentUserQueryKey });
     } catch {
       // Surfaced through the mutation error below.

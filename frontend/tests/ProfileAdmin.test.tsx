@@ -28,6 +28,29 @@ it("signs up, then signs in with the same credentials", async () => {
   expect(vi.mocked(apiClient.post).mock.calls[1][0]).toBe("/api/v1/auth/login");
 });
 
+it("returns to an empty sign-in form on sign-out and drops cached data", async () => {
+  let signedIn = false;
+  vi.mocked(apiClient.get).mockImplementation(async () => {
+    if (!signedIn) throw { isAxiosError: true, response: { status: 401 } };
+    return { data: { id: "c", email: "c@example.com", full_name: "Cleo", role: "CLIENT", is_active: true } };
+  });
+  vi.mocked(apiClient.post).mockImplementation(async () => { signedIn = true; return { data: { access_token: "t" } }; });
+  const client = new QueryClient();
+  client.setQueryData(["submissions", "c"], ["private"]);
+  render(<QueryClientProvider client={client}><ProfilePage /></QueryClientProvider>);
+  fireEvent.change(screen.getByLabelText("Email"), { target: { value: "c@example.com" } });
+  fireEvent.change(screen.getByLabelText("Password"), { target: { value: "supersecret123" } });
+  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+  const signOut = await screen.findByRole("button", { name: "Sign out" });
+  signedIn = false;
+  fireEvent.click(signOut);
+  expect((await screen.findByLabelText<HTMLInputElement>("Password")).value).toBe("");
+  expect(screen.getByLabelText<HTMLInputElement>("Email").value).toBe("");
+  expect(screen.queryByText("Cleo")).toBeNull();
+  expect(client.getQueryData(["submissions", "c"])).toBeUndefined();
+  expect(client.getMutationCache().getAll()).toEqual([]);
+});
+
 it("shows a client's account without a trainer profile", async () => {
   vi.mocked(apiClient.get).mockResolvedValue({ data: { id: "user-uuid", email: "c@example.com", full_name: "Cleo", role: "CLIENT", is_active: true } });
   wrap(<ProfilePage />);
