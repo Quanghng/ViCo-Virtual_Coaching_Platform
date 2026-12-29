@@ -412,6 +412,8 @@ Decided 2026-12-29: ViCo works end to end in local development, so the whole int
 
 ### Phase D3 — Remaining screens and final polish
 
+**Paused 2026-12-29 for the feed phase.** Done and approved: landing page, sign-in and sign-up (branch `feat/d3-remaining-screens`). Left: first steps, account, coach profile, admin board, not-found page, page titles and favicon, accessibility with axe, the consistency pass, the live journey, and `docs/phase-D3-notes.md`. For those notes: `ProfileAdmin.test.tsx` gained a `next/navigation` stub because sign-in now redirects to the submissions; no assertion changed.
+
 **Scope**
 - Public landing page saying what ViCo is, with sign-up for members and coaches. Signed-in users still land on their submissions.
 - Sign-in and sign-up, account, coach profile, admin board, not-found page, page titles and favicon.
@@ -422,6 +424,17 @@ Decided 2026-12-29: ViCo works end to end in local development, so the whole int
 **Max retries:** 2.
 
 **Done when:** the suites pass, axe finds no serious issue on any screen at phone and desktop sizes, one real clip goes through the whole journey on the local stack, and I've approved the screens.
+
+## Feed phase (current priority, before the rest of Phase D3)
+
+Decided 2026-12-29. ViCo leans toward a social network: a member can post a clip without choosing a coach, and coaches pick what to give feedback on.
+
+- The member chooses per clip: post it to the feed, or send it to one coach. Clips sent to a coach stay private, and so do all existing clips.
+- Every signed-in user can watch the clips in the feed.
+- One coach claims a feed clip and becomes its coach. Review, chat and timeline then work as they do now.
+- Needs: a migration (submission and conversation without a coach), new visibility and playback rules, a feed endpoint, a guarded claim so two coaches can't both win, and an `ARCHITECTURE.md` update.
+- Because members see each other's clips, it also needs reporting, hiding and blocking before the public launch.
+- Still open: whether a claimed or reviewed clip, its review and its chat stay visible to others, and whether a coach can release a claim.
 
 ## Phase 10b — Live and private pilot (after Checkpoint 10 and Phase D3)
 

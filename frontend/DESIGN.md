@@ -27,7 +27,7 @@ Use the Tailwind names (`bg-panel`, `text-muted`), never a hex value or a `gray-
 - Never signal with colour alone: a status has an icon and a label.
 
 ## Type
-Archivo for everything. `h1` and `h2` are styled globally (bold, 125% width), so they need no classes. Body is 16px, secondary text 14px, nothing below 12px. Sentence case.
+Archivo for everything. `h1` and `h2` are styled globally (bold, 125% width), so they need no classes. The landing headline alone uses `text-display` with `font-black`. Body is 16px, secondary text 14px, nothing below 12px. Sentence case.
 
 ## Shape and space
 - Radius: 8px (`rounded-lg`) for controls, 12px (`rounded-xl`) for cards and video. No shadows or gradients.
@@ -42,7 +42,8 @@ Archivo for everything. `h1` and `h2` are styled globally (bold, 125% width), so
 - `SiteNav`: links per role.
 - `Timeline` (submission page): a marker per note under the video. Overlapping labels move down a row. The note being played is cobalt on the ruler and `selected` in the list.
 - Times read `0:02.5`, always through `formatTime`.
-- `field` and `card` are CSS utilities for native inputs and boxes.
+- `field` and `card` are CSS utilities for native inputs and boxes. `cobalt` is a large accent area with a light focus ring, `ruler` the decorative time ruler, and `buttonClass` styles a link as a button.
+- `ExampleClip` (landing page): a drawn figure stands in for a clip until there is real footage. It moves only when someone plays or drags it.
 
 Add a shared component only when a second screen needs it.
 

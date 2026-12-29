@@ -45,6 +45,9 @@
   --color-selected: var(--selected);
   --color-danger: var(--danger);
   --font-sans: var(--font-archivo), Arial, sans-serif;
+  /* The landing page headline only. */
+  --text-display: clamp(3.25rem, 1.2rem + 9vw, 8.5rem);
+  --text-display--line-height: 0.9;
 }
 
 @layer base {
@@ -104,6 +107,25 @@
   background: var(--background);
   padding: 0.5rem 0.75rem;
   font-size: 1rem;
+}
+
+/* Large cobalt areas: landing page, sign-in, empty screens. The focus ring turns light to stay visible. */
+@utility cobalt {
+  background: var(--accent);
+  color: var(--on-accent);
+
+  & :focus-visible {
+    outline-color: currentColor;
+  }
+}
+
+/* The time ruler as decoration, drawn in the text colour: ten short ticks per long one. */
+@utility ruler {
+  --tick: 1rem;
+  height: 1.75rem;
+  background:
+    repeating-linear-gradient(to right, currentColor 0 2px, transparent 2px calc(var(--tick) * 10)) 0 100% / 100% 100% no-repeat,
+    repeating-linear-gradient(to right, currentColor 0 1px, transparent 1px var(--tick)) 0 100% / 100% 45% no-repeat;
 }
 
 @utility card {
