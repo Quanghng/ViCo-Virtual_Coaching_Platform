@@ -111,10 +111,13 @@ export interface ReviewAnnotationCreate {
   content: string;
 }
 
-export interface ReviewCreate {
-  submission_id: string;
+export interface ReviewUpdate {
   feedback: string;
   annotations: ReviewAnnotationCreate[];
+}
+
+export interface ReviewCreate extends ReviewUpdate {
+  submission_id: string;
 }
 
 export type MediaFailureReason =

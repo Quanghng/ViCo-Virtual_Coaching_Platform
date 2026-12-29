@@ -327,9 +327,9 @@ polling, while access errors stop it. This also updates trainer views without
 requiring owner-targeted media events. No new SSE event contract was introduced.
 
 New trainers must be approved by an administrator on `/admin` before clients can
-pick them. Submission-specific SSE events remain future work. Reviews
-and timestamped annotations are available through the backend review API; the
-frontend review workflow is not implemented yet. Upload reservation is one-shot:
+pick them. Submission-specific SSE events remain future work. Trainers
+submit reviews with timestamped annotations on the submission page and can edit
+them afterwards. Upload reservation is one-shot:
 cancellation or failure after a ticket is issued can leave a submission `PENDING`.
 There is no retry/reset API, so the UI does not offer another upload for that
 submission. Persisted asset metadata does not yet include detailed failure reasons.

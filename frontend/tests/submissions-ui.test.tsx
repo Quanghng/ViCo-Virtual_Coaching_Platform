@@ -12,8 +12,9 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: mocks.push }) }));
 vi.mock("@/lib/hooks/useCurrentUser", () => ({ useCurrentUser: mocks.user }));
 vi.mock("@/lib/hooks/useRealtimeEvents", () => ({ useRealtimeEvents: vi.fn() }));
 vi.mock("@/lib/hooks/useReview", () => ({
-  useReview: () => ({ isPending: false, isError: true, error: { isAxiosError: true, response: { status: 404 } } }),
+  useReview: () => ({ isPending: false, isLoadingError: false, data: null }),
   useCreateReview: () => ({ mutate: vi.fn(), isPending: false, isError: false }),
+  useUpdateReview: () => ({ mutate: vi.fn(), isPending: false }),
   reviewErrorMessage: () => "No review has been submitted yet.",
 }));
 vi.mock("@/lib/hooks/useMessages", () => ({

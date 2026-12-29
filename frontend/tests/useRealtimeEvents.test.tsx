@@ -34,6 +34,11 @@ it("refreshes submissions on stream open, media events and reconnection", async 
   act(() => stream.dispatchEvent(new MessageEvent("media_updated", { data: JSON.stringify({ data: { asset_id: "asset", status: "READY" } }) })));
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ["submissions"] });
   invalidate.mockClear();
+  act(() => stream.dispatchEvent(new MessageEvent("message_created")));
+  for (const key of ["messages", "reviews", "submissions"]) {
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: [key] });
+  }
+  invalidate.mockClear();
   vi.useFakeTimers();
   act(() => stream.onerror?.());
   expect(stream.close).toHaveBeenCalled();

@@ -24,6 +24,16 @@ class ReviewNotAllowed(Exception):
     pass
 
 
+def _build_annotations(annotations: list[dict[str, object]]) -> list[ReviewAnnotation]:
+    return [
+        ReviewAnnotation(
+            timestamp_seconds=float(annotation["timestamp_seconds"]),
+            content=str(annotation["content"]),
+        )
+        for annotation in annotations
+    ]
+
+
 async def create_review(
     db: AsyncSession,
     *,
@@ -63,13 +73,7 @@ async def create_review(
         submission_id=transitioned.id,
         trainer_id=trainer.id,
         feedback=feedback,
-        annotations=[
-            ReviewAnnotation(
-                timestamp_seconds=float(annotation["timestamp_seconds"]),
-                content=str(annotation["content"]),
-            )
-            for annotation in annotations
-        ],
+        annotations=_build_annotations(annotations),
     )
     db.add(review)
     await db.flush()
@@ -89,6 +93,40 @@ async def create_review(
         review_id=review.id,
     )
     return persisted_review, message
+
+
+async def update_review(
+    db: AsyncSession,
+    *,
+    submission_id: uuid.UUID,
+    trainer: User,
+    feedback: str,
+    annotations: list[dict[str, object]],
+) -> tuple[Review, Message]:
+    """Replace the feedback and the whole annotation list."""
+    if trainer.role != UserRole.TRAINER:
+        raise ReviewNotAllowed
+    # The lock makes simultaneous saves replace each other instead of merging their annotations.
+    review = await db.scalar(
+        select(Review)
+        .options(selectinload(Review.annotations))
+        .where(Review.submission_id == submission_id, Review.trainer_id == trainer.id)
+        .with_for_update()
+    )
+    if review is None:
+        raise ReviewNotFound
+
+    review.feedback = feedback
+    review.annotations = _build_annotations(annotations)
+    await db.flush()
+    # Reload what the database sets: annotation order and updated_at.
+    await db.refresh(review, ["feedback", "updated_at", "annotations"])
+    conversation = await message_service.get_conversation_for_submission(db, submission_id)
+    assert conversation is not None
+    message = await message_service.add_message(
+        db, conversation, MessageType.SYSTEM, content="The trainer updated the review."
+    )
+    return review, message
 
 
 async def get_review(

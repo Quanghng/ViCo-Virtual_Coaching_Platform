@@ -556,6 +556,74 @@ async def test_only_assigned_trainer_can_create_review(submission_api):
     assert response.status_code == 403
 
 
+async def test_assigned_trainer_edits_review(submission_api):
+    client, sessions, users, _ = submission_api
+    draft = await create_draft(client, users)
+    path = f"/api/v1/reviews/{draft['id']}"
+    trainer = authorization(users["trainer"])
+    edit = {
+        "feedback": "Edited",
+        "annotations": [
+            {"timestamp_seconds": 9, "content": "New"},
+            {"timestamp_seconds": 3, "content": "Moved"},
+        ],
+    }
+    async with sessions.begin() as db:
+        submission = await db.get(Submission, uuid.UUID(draft["id"]))
+        submission.status = SubmissionStatus.READY
+    # Nothing to edit before the review exists.
+    assert (await client.put(path, headers=trainer, json=edit)).status_code == 404
+
+    response = await client.post(
+        "/api/v1/reviews",
+        headers=trainer,
+        json={
+            "submission_id": draft["id"],
+            "feedback": "Original",
+            "annotations": [{"timestamp_seconds": 2.5, "content": "Old"}],
+        },
+    )
+    assert response.status_code == 201
+
+    for name, status_code in (
+        ("other_trainer", 404), ("client", 403), ("admin", 403), ("inactive", 403)
+    ):
+        response = await client.put(path, headers=authorization(users[name]), json=edit)
+        assert response.status_code == status_code, name
+    # A forgotten list must not wipe the annotations.
+    response = await client.put(path, headers=trainer, json={"feedback": "Edited"})
+    assert response.status_code == 422
+    review = (await client.get(path, headers=trainer)).json()
+    assert (review["feedback"], len(review["annotations"])) == ("Original", 1)
+
+    response = await client.put(path, headers=trainer, json=edit)
+    assert response.status_code == 200, response.text
+    assert response.json()["id"] == review["id"]
+    seen = (await client.get(path, headers=authorization(users["client"]))).json()
+    assert seen == response.json()
+    assert seen["feedback"] == "Edited"
+    assert [(a["timestamp_seconds"], a["content"]) for a in seen["annotations"]] == [
+        (3, "Moved"), (9, "New")
+    ]
+    messages = (
+        await client.get(
+            f"/api/v1/conversations/{draft['conversation_id']}/messages", headers=trainer
+        )
+    ).json()
+    assert messages[-1]["type"] == "SYSTEM"
+    assert messages[-1]["content"] == "The trainer updated the review."
+
+    # Simultaneous saves: one wins whole, their annotations never merge.
+    responses = await asyncio.gather(
+        *(client.put(path, headers=trainer, json=edit) for _ in range(5))
+    )
+    assert [r.status_code for r in responses] == [200] * 5
+    async with sessions() as db:
+        assert await db.scalar(select(func.count()).select_from(ReviewAnnotation)) == 2
+        submission = await db.get(Submission, uuid.UUID(draft["id"]))
+        assert submission.status == SubmissionStatus.REVIEWED
+
+
 @pytest.mark.parametrize("linked", [True, False])
 async def test_private_playback_authorization(submission_api, linked):
     client, sessions, users, storage = submission_api

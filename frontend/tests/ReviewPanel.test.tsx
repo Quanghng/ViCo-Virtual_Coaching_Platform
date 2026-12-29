@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -6,7 +6,7 @@ import { ReviewPanel } from "@/app/submissions/_components/ReviewPanel";
 import { apiClient } from "@/lib/api/client";
 import type { User } from "@/lib/api/types";
 
-vi.mock("@/lib/api/client", () => ({ apiClient: { get: vi.fn(), post: vi.fn() } }));
+vi.mock("@/lib/api/client", () => ({ apiClient: { get: vi.fn(), post: vi.fn(), put: vi.fn() } }));
 
 const trainer: User = {
   id: "trainer", email: "trainer@example.com", full_name: null, role: "TRAINER", is_active: true,
@@ -17,11 +17,12 @@ const client: User = {
 
 function renderPanel(user: User = trainer, status = "READY") {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  render(
     <QueryClientProvider client={queryClient}>
       <ReviewPanel submissionId="submission" submissionStatus={status} trainerId="trainer" user={user} />
     </QueryClientProvider>,
   );
+  return queryClient;
 }
 
 beforeEach(() => {
@@ -43,13 +44,13 @@ describe("ReviewPanel", () => {
     fireEvent.change(screen.getByLabelText("Time (seconds)"), { target: { value: "2.5" } });
     fireEvent.change(screen.getByLabelText("Annotation"), { target: { value: "Drive through the foot." } });
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
-    const annotationRow = screen.getByText("Drive through the foot.").closest("li");
-    expect(annotationRow?.textContent).toContain("2.5");
+    // An added annotation can still be corrected before submitting.
+    fireEvent.change(screen.getByLabelText("Time of annotation 1 (seconds)"), { target: { value: "3" } });
     fireEvent.click(screen.getByRole("button", { name: "Submit review" }));
     await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith("/api/v1/reviews", {
       submission_id: "submission",
       feedback: "Keep your hips level.",
-      annotations: [{ timestamp_seconds: 2.5, content: "Drive through the foot." }],
+      annotations: [{ timestamp_seconds: 3, content: "Drive through the foot." }],
     }));
   });
 
@@ -69,5 +70,44 @@ describe("ReviewPanel", () => {
     await waitFor(() => expect(screen.getByText("Keep your hips level.")).toBeTruthy());
     expect(screen.getByText("2.5s")).toBeTruthy();
     expect(screen.getByText("Drive through the foot.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Edit review" })).toBeNull();
+  });
+
+  it("lets the assigned trainer edit a submitted review", async () => {
+    const { data: review } = await apiClient.post("");
+    vi.mocked(apiClient.get).mockResolvedValue({ data: review });
+    vi.mocked(apiClient.put).mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ data: { ...review, feedback: "Edited feedback" } });
+    renderPanel(trainer, "REVIEWED");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Edit review" }));
+    fireEvent.change(screen.getByLabelText("Feedback"), { target: { value: "Discarded" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByText("Keep your hips level.")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit review" }));
+    fireEvent.change(screen.getByLabelText("Feedback"), { target: { value: "Edited feedback" } });
+    fireEvent.change(screen.getByLabelText("Time of annotation 1 (seconds)"), { target: { value: "4.5" } });
+    fireEvent.change(screen.getByLabelText("Text of annotation 1"), { target: { value: "Edited note" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    // A failed save keeps the form and what was typed.
+    expect((await screen.findByRole("alert")).textContent).toContain("save the review");
+    expect(screen.getByDisplayValue("Edited note")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText("Edited feedback")).toBeTruthy();
+    expect(screen.queryByLabelText("Feedback")).toBeNull();
+    expect(apiClient.put).toHaveBeenLastCalledWith("/api/v1/reviews/submission", {
+      feedback: "Edited feedback",
+      annotations: [{ timestamp_seconds: 4.5, content: "Edited note" }],
+    });
+  });
+
+  it("keeps an unsent draft when live updates refetch the review", async () => {
+    const queryClient = renderPanel();
+    fireEvent.change(await screen.findByLabelText("Feedback"), { target: { value: "Half-written" } });
+    await act(() => queryClient.invalidateQueries({ queryKey: ["reviews"] }));
+    vi.mocked(apiClient.get).mockRejectedValue(new Error("offline"));
+    await act(() => queryClient.invalidateQueries({ queryKey: ["reviews"] }));
+    expect(screen.getByDisplayValue("Half-written")).toBeTruthy();
   });
 });

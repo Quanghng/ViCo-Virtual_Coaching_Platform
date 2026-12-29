@@ -376,8 +376,8 @@ A `FAILED` state is available for unsuccessful processing.
   per submission. Existing standalone uploads remain supported with a null
   `submission_id`; existing media is not automatically reassigned.
 * Media transitions update the linked submission in the same database transaction.
-  Late events cannot overwrite terminal submission states. `REVIEWED` is reserved
-  for the future review workflow; no public endpoint accepts arbitrary state changes.
+  Late events cannot overwrite terminal submission states. `REVIEWED` is set
+  only by submitting a review; no public endpoint accepts arbitrary state changes.
 
 ---
 
@@ -418,6 +418,10 @@ A review may contain:
 * Audio feedback
 * Video feedback
 * Timestamped annotations
+
+The assigned trainer can edit a submitted review with `PUT /api/v1/reviews/{submission_id}`,
+which replaces the feedback and the whole annotation list. Each edit adds a SYSTEM chat
+message, which also refreshes the client's open page. Earlier versions are not kept.
 
 ---
 

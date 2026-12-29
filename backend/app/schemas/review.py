@@ -12,11 +12,16 @@ class ReviewAnnotationCreate(BaseModel):
     ]
 
 
-class ReviewCreate(BaseModel):
-    submission_id: uuid.UUID
+class ReviewUpdate(BaseModel):
     feedback: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20000)
     ]
+    # No default: on update, a missing list would silently delete every annotation.
+    annotations: list[ReviewAnnotationCreate] = Field(max_length=200)
+
+
+class ReviewCreate(ReviewUpdate):
+    submission_id: uuid.UUID
     annotations: list[ReviewAnnotationCreate] = Field(default_factory=list, max_length=200)
 
 

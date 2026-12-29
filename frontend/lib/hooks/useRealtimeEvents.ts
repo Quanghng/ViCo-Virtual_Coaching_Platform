@@ -79,6 +79,7 @@ export function useRealtimeEvents(enabled = true): { connected: boolean } {
           setConnected(true);
           void queryClient.invalidateQueries({ queryKey: ["submissions"] });
           void queryClient.invalidateQueries({ queryKey: ["messages"] });
+          void queryClient.invalidateQueries({ queryKey: ["reviews"] });
         };
 
         source.addEventListener("media_updated", (event) => {
@@ -94,8 +95,11 @@ export function useRealtimeEvents(enabled = true): { connected: boolean } {
         });
 
         // Ids only: refetch, so content never rides the stream.
+        // Submitting or editing a review also writes a chat message.
         source.addEventListener("message_created", () => {
           void queryClient.invalidateQueries({ queryKey: ["messages"] });
+          void queryClient.invalidateQueries({ queryKey: ["reviews"] });
+          void queryClient.invalidateQueries({ queryKey: ["submissions"] });
         });
 
         source.onerror = () => {
