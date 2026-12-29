@@ -25,7 +25,7 @@ describe("submission queries", () => {
   it("sends status and pagination to the role-scoped backend list", async () => {
     vi.mocked(apiClient.get).mockResolvedValue({ data: [] });
     const { wrapper } = setup();
-    const { result } = renderHook(() => useSubmissions("trainer-id", "READY", 20), { wrapper });
+    const { result } = renderHook(() => useSubmissions("coach-id", "READY", 20), { wrapper });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(apiClient.get).toHaveBeenCalledWith("/api/v1/submissions", expect.objectContaining({
       params: { status: "READY", limit: 20, offset: 20 }, signal: expect.any(AbortSignal),
@@ -39,8 +39,8 @@ describe("submission queries", () => {
   });
 
   it("isolates cached lists and details between accounts", () => {
-    expect(submissionListOptions("client", "", 0).queryKey).not.toEqual(submissionListOptions("trainer", "", 0).queryKey);
-    expect(submissionDetailOptions("client", "id").queryKey).not.toEqual(submissionDetailOptions("trainer", "id").queryKey);
+    expect(submissionListOptions("member", "", 0).queryKey).not.toEqual(submissionListOptions("coach", "", 0).queryKey);
+    expect(submissionDetailOptions("member", "id").queryKey).not.toEqual(submissionDetailOptions("coach", "id").queryKey);
   });
 
   it.each<SubmissionStatus>(["DRAFT", "PENDING", "UPLOADED", "TRANSCODING", "READY", "FAILED", "REVIEWED"])("uses the polling policy for %s", (status) => {
@@ -78,10 +78,10 @@ describe("submission queries", () => {
     const submission = { id: "id", status: "DRAFT" } as Submission;
     vi.mocked(apiClient.post).mockResolvedValue({ data: submission });
     const { wrapper, client } = setup();
-    const { result } = renderHook(() => useCreateSubmission("client"), { wrapper });
-    const input = { trainer_id: "trainer", title: "Squat review" };
+    const { result } = renderHook(() => useCreateSubmission("member"), { wrapper });
+    const input = { coach_id: "coach", title: "Squat review" };
     await act(async () => { await result.current.mutateAsync(input); });
     expect(apiClient.post).toHaveBeenCalledWith("/api/v1/submissions", input);
-    expect(client.getQueryData(submissionDetailOptions("client", "id").queryKey)).toEqual(submission);
+    expect(client.getQueryData(submissionDetailOptions("member", "id").queryKey)).toEqual(submission);
   });
 });

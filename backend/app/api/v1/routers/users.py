@@ -19,11 +19,11 @@ async def read_current_user(
     return current_user
 
 
-@router.get("/trainer-area", response_model=UserRead)
-async def trainer_only(
-    current_user: User = Depends(RequireRole(UserRole.TRAINER, UserRole.ADMIN)),
+@router.get("/coach-area", response_model=UserRead)
+async def coach_only(
+    current_user: User = Depends(RequireRole(UserRole.COACH, UserRole.ADMIN)),
 ) -> User:
-    """Example endpoint restricted to TRAINER (or ADMIN) roles."""
+    """Example endpoint restricted to COACH (or ADMIN) roles."""
     return current_user
 
 
@@ -37,7 +37,7 @@ async def list_users(
     """Admin board: every account, oldest first."""
     result = await db.scalars(
         select(User)
-        .options(selectinload(User.trainer_profile))
+        .options(selectinload(User.coach_profile))
         .order_by(User.created_at, User.id)
         .limit(limit)
         .offset(offset)

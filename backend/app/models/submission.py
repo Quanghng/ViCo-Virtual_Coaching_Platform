@@ -30,17 +30,17 @@ class Submission(Base, TimestampMixin):
     __tablename__ = "submissions"
     __table_args__ = (
         CheckConstraint(
-            "client_id <> trainer_id", name="ck_submission_distinct_participants"
+            "member_id <> coach_id", name="ck_submission_distinct_participants"
         ),
-        Index("ix_submissions_trainer_status", "trainer_id", "status"),
-        Index("ix_submissions_client_created", "client_id", "created_at"),
+        Index("ix_submissions_coach_status", "coach_id", "status"),
+        Index("ix_submissions_member_created", "member_id", "created_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
-    client_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
-    trainer_id: Mapped[uuid.UUID] = mapped_column(
+    member_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
+    coach_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id"), nullable=False
     )
     conversation_id: Mapped[uuid.UUID] = mapped_column(
@@ -53,11 +53,11 @@ class Submission(Base, TimestampMixin):
         nullable=False,
     )
 
-    client: Mapped["User"] = relationship(
-        foreign_keys=[client_id], back_populates="client_submissions"
+    member: Mapped["User"] = relationship(
+        foreign_keys=[member_id], back_populates="member_submissions"
     )
-    trainer: Mapped["User"] = relationship(
-        foreign_keys=[trainer_id], back_populates="trainer_submissions"
+    coach: Mapped["User"] = relationship(
+        foreign_keys=[coach_id], back_populates="coach_submissions"
     )
     conversation: Mapped["Conversation"] = relationship()
     media_asset: Mapped["MediaAsset | None"] = relationship(
@@ -68,9 +68,14 @@ class Submission(Base, TimestampMixin):
     )
 
     @property
-    def client_name(self) -> str | None:
-        return self.client.full_name
+    def member_name(self) -> str | None:
+        return self.member.full_name
 
     @property
-    def trainer_name(self) -> str | None:
-        return self.trainer.full_name
+    def coach_name(self) -> str | None:
+        return self.coach.full_name
+
+    @property
+    def coach_is_verified(self) -> bool:
+        """Needs the coach's `coach_profile` eagerly loaded."""
+        return self.coach.is_verified_coach

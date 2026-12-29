@@ -11,8 +11,8 @@ if TYPE_CHECKING:
     from app.models.user import User
 
 
-class ClientProfile(Base, TimestampMixin):
-    __tablename__ = "client_profiles"
+class MemberProfile(Base, TimestampMixin):
+    __tablename__ = "member_profiles"
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
@@ -29,4 +29,4 @@ class ClientProfile(Base, TimestampMixin):
     goals: Mapped[str | None] = mapped_column(Text, nullable=True)
     fitness_level: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
-    user: Mapped["User"] = relationship(back_populates="client_profile")
+    user: Mapped["User"] = relationship(back_populates="member_profile")

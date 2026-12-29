@@ -51,7 +51,7 @@ def test_public_registration_rejects_disallowed_roles(registration_client, role)
 
 @pytest.mark.parametrize(
     ("role_fields", "expected_role"),
-    [({}, "CLIENT"), ({"role": "CLIENT"}, "CLIENT"), ({"role": "TRAINER"}, "TRAINER")],
+    [({}, "MEMBER"), ({"role": "MEMBER"}, "MEMBER"), ({"role": "COACH"}, "COACH")],
 )
 def test_public_registration_preserves_allowed_roles(
     registration_client, role_fields, expected_role
@@ -96,5 +96,5 @@ def test_registration_openapi_excludes_admin(registration_client):
 
     schemas = client.get("/openapi.json").json()["components"]["schemas"]
 
-    assert schemas["UserCreate"]["properties"]["role"]["enum"] == ["CLIENT", "TRAINER"]
+    assert schemas["UserCreate"]["properties"]["role"]["enum"] == ["MEMBER", "COACH"]
     assert "ADMIN" in schemas["UserRole"]["enum"]

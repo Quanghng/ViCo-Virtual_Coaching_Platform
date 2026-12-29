@@ -22,7 +22,7 @@ async def _get_conversation(
     statement = select(Conversation).where(Conversation.id == conversation_id)
     if user.role != UserRole.ADMIN:
         statement = statement.where(
-            (Conversation.client_id == user.id) | (Conversation.trainer_id == user.id)
+            (Conversation.member_id == user.id) | (Conversation.coach_id == user.id)
         )
     conversation = await db.scalar(statement)
     if conversation is None:
@@ -84,7 +84,7 @@ async def post_text(
 async def notify(realtime: RealtimePublisher, message: Message) -> None:
     """Call after commit, or a client may refetch before the row is visible."""
     event = message_created_event(message)
-    for user_id in {message.conversation.client_id, message.conversation.trainer_id}:
+    for user_id in {message.conversation.member_id, message.conversation.coach_id}:
         await realtime.publish(user_id, event)
 
 
@@ -113,7 +113,7 @@ async def announce_media(db: AsyncSession, asset: MediaAsset) -> Message | None:
             db,
             conversation,
             MessageType.MEDIA_SUBMISSION,
-            sender_id=conversation.client_id,
+            sender_id=conversation.member_id,
             media_asset_id=asset.id,
         )
     return await add_message(

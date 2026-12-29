@@ -1,4 +1,4 @@
-export type UserRole = "CLIENT" | "TRAINER" | "ADMIN";
+export type UserRole = "MEMBER" | "COACH" | "ADMIN";
 
 /** Mirrors the backend `UserRead` Pydantic schema. */
 export interface User {
@@ -11,23 +11,25 @@ export interface User {
 
 /** Mirrors the backend `UserAdminRead` Pydantic schema. */
 export interface AdminUser extends User {
-  is_approved_trainer: boolean;
+  is_approved_coach: boolean;
+  is_verified_coach: boolean;
 }
 
-/** Mirrors the backend `TrainerRead` Pydantic schema. */
-export interface Trainer {
+/** Mirrors the backend `CoachRead` Pydantic schema. */
+export interface Coach {
   id: string;
   full_name: string | null;
   specialization: string | null;
   bio: string | null;
+  is_verified: boolean;
 }
 
-/** Mirrors the backend `TrainerProfileRead` Pydantic schema. */
-export interface TrainerProfile extends Trainer {
+/** Mirrors the backend `CoachProfileRead` Pydantic schema. */
+export interface CoachProfile extends Coach {
   is_approved: boolean;
 }
 
-export interface TrainerProfileUpdate {
+export interface CoachProfileUpdate {
   full_name: string;
   specialization: string | null;
   bio: string | null;
@@ -72,10 +74,11 @@ export interface PlaybackTicket {
 
 export interface Submission {
   id: string;
-  client_id: string;
-  trainer_id: string;
-  client_name: string | null;
-  trainer_name: string | null;
+  member_id: string;
+  coach_id: string;
+  member_name: string | null;
+  coach_name: string | null;
+  coach_is_verified: boolean;
   conversation_id: string;
   title: string;
   status: SubmissionStatus;
@@ -85,7 +88,7 @@ export interface Submission {
 }
 
 export interface SubmissionCreate {
-  trainer_id: string;
+  coach_id: string;
   title: string;
 }
 
@@ -99,7 +102,7 @@ export interface ReviewAnnotation {
 export interface Review {
   id: string;
   submission_id: string;
-  trainer_id: string;
+  coach_id: string;
   feedback: string;
   annotations: ReviewAnnotation[];
   created_at: string;

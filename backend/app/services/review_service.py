@@ -38,11 +38,11 @@ async def create_review(
     db: AsyncSession,
     *,
     submission_id: uuid.UUID,
-    trainer: User,
+    coach: User,
     feedback: str,
     annotations: list[dict[str, object]],
 ) -> tuple[Review, Message]:
-    if trainer.role != UserRole.TRAINER:
+    if coach.role != UserRole.COACH:
         raise ReviewNotAllowed
 
     transitioned = (
@@ -50,7 +50,7 @@ async def create_review(
             update(Submission)
             .where(
                 Submission.id == submission_id,
-                Submission.trainer_id == trainer.id,
+                Submission.coach_id == coach.id,
                 Submission.status == SubmissionStatus.READY,
             )
             .values(status=SubmissionStatus.REVIEWED)
@@ -62,7 +62,7 @@ async def create_review(
         existing = await db.scalar(
             select(Submission.id).where(
                 Submission.id == submission_id,
-                Submission.trainer_id == trainer.id,
+                Submission.coach_id == coach.id,
             )
         )
         if existing is None:
@@ -71,7 +71,7 @@ async def create_review(
 
     review = Review(
         submission_id=transitioned.id,
-        trainer_id=trainer.id,
+        coach_id=coach.id,
         feedback=feedback,
         annotations=_build_annotations(annotations),
     )
@@ -89,7 +89,7 @@ async def create_review(
         db,
         conversation,
         MessageType.REVIEW,
-        sender_id=trainer.id,
+        sender_id=coach.id,
         review_id=review.id,
     )
     return persisted_review, message
@@ -99,18 +99,18 @@ async def update_review(
     db: AsyncSession,
     *,
     submission_id: uuid.UUID,
-    trainer: User,
+    coach: User,
     feedback: str,
     annotations: list[dict[str, object]],
 ) -> tuple[Review, Message]:
     """Replace the feedback and the whole annotation list."""
-    if trainer.role != UserRole.TRAINER:
+    if coach.role != UserRole.COACH:
         raise ReviewNotAllowed
     # The lock makes simultaneous saves replace each other instead of merging their annotations.
     review = await db.scalar(
         select(Review)
         .options(selectinload(Review.annotations))
-        .where(Review.submission_id == submission_id, Review.trainer_id == trainer.id)
+        .where(Review.submission_id == submission_id, Review.coach_id == coach.id)
         .with_for_update()
     )
     if review is None:
@@ -124,7 +124,7 @@ async def update_review(
     conversation = await message_service.get_conversation_for_submission(db, submission_id)
     assert conversation is not None
     message = await message_service.add_message(
-        db, conversation, MessageType.SYSTEM, content="The trainer updated the review."
+        db, conversation, MessageType.SYSTEM, content="The review was updated."
     )
     return review, message
 

@@ -5,8 +5,8 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import type { Submission } from "../lib/api/types";
 
-const trainerId = "11111111-1111-1111-1111-111111111111";
-const clientId = "22222222-2222-2222-2222-222222222222";
+const coachId = "11111111-1111-1111-1111-111111111111";
+const memberId = "22222222-2222-2222-2222-222222222222";
 const submissionId = "33333333-3333-3333-3333-333333333333";
 let storageServer: Server | undefined;
 
@@ -18,9 +18,9 @@ test.afterAll(async () => {
   }
 });
 
-test("client creates, uploads directly, and recovers persisted status on reload", async ({ page }, testInfo) => {
+test("member creates, uploads directly, and recovers persisted status on reload", async ({ page }, testInfo) => {
   const submission: Submission = {
-    id: submissionId, client_id: clientId, trainer_id: trainerId, client_name: "Cleo Client", trainer_name: "Tia Trainer", conversation_id: "conversation",
+    id: submissionId, member_id: memberId, coach_id: coachId, member_name: "Cleo Member", coach_name: "Tia Coach", coach_is_verified: true, conversation_id: "conversation",
     title: "Squat technique", status: "DRAFT", media_asset: null,
     created_at: "2026-09-08T12:00:00Z", updated_at: "2026-09-08T12:00:00Z",
   };
@@ -32,11 +32,11 @@ test("client creates, uploads directly, and recovers persisted status on reload"
   await page.route("**/api/v1/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" } });
-    if (path === "/api/v1/users/me") return route.fulfill({ json: { id: clientId, role: "CLIENT", email: "client@example.test", is_active: true } });
+    if (path === "/api/v1/users/me") return route.fulfill({ json: { id: memberId, role: "MEMBER", email: "member@example.test", is_active: true } });
     if (path.startsWith("/api/v1/realtime")) return route.fulfill({ status: 503, json: { detail: "Offline" } });
-    if (path === "/api/v1/trainers") return route.fulfill({ json: [{ id: trainerId, full_name: "Tia Trainer", specialization: "Squats", bio: "Ten years of coaching." }] });
+    if (path === "/api/v1/coaches") return route.fulfill({ json: [{ id: coachId, full_name: "Tia Coach", specialization: "Squats", bio: "Ten years of coaching.", is_verified: true }] });
     if (path === "/api/v1/submissions" && route.request().method() === "POST") {
-      expect(route.request().postDataJSON()).toEqual({ trainer_id: trainerId, title: "Squat technique" });
+      expect(route.request().postDataJSON()).toEqual({ coach_id: coachId, title: "Squat technique" });
       created = true;
       return route.fulfill({ status: 201, json: submission });
     }
@@ -63,11 +63,13 @@ test("client creates, uploads directly, and recovers persisted status on reload"
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "My submissions" })).toBeVisible();
   await page.getByLabel("Title", { exact: true }).fill("Squat technique");
-  await page.getByLabel("Trainer", { exact: true }).selectOption({ label: "Tia Trainer - Squats" });
+  await page.getByLabel("Coach", { exact: true }).selectOption({ label: "Tia Coach - Verified - Squats" });
+  await expect(page.getByText("Verified", { exact: true })).toBeVisible();
   await expect(page.getByText("Ten years of coaching.")).toBeVisible();
   await page.getByRole("button", { name: "Create submission" }).click();
   await expect(page).toHaveURL(new RegExp(`/submissions/${submissionId}$`));
-  await expect(page.getByText("Tia Trainer", { exact: true })).toBeVisible();
+  await expect(page.getByText("Tia Coach", { exact: true })).toBeVisible();
+  await expect(page.getByText("Verified", { exact: true })).toBeVisible();
   await page.getByLabel("Movement clip").setInputFiles({ name: "clip.mp4", mimeType: "video/mp4", buffer: Buffer.from("clip") });
   await page.getByRole("button", { name: "Upload", exact: true }).click();
   await expect(page.getByText("Processing", { exact: true })).toBeVisible();
@@ -88,11 +90,11 @@ test("client creates, uploads directly, and recovers persisted status on reload"
   expect(pageErrors).toEqual([]);
 });
 
-test("trainer sees assigned submissions without creation or upload controls", async ({ page }) => {
-  const submission = { id: submissionId, client_id: clientId, trainer_id: trainerId, client_name: "Cleo Client", trainer_name: "Tia Trainer", conversation_id: "conversation", title: "Squat technique", status: "READY", media_asset: null, created_at: "2026-09-08T12:00:00Z", updated_at: "2026-09-08T12:00:00Z" };
+test("coach sees assigned submissions without creation or upload controls", async ({ page }) => {
+  const submission = { id: submissionId, member_id: memberId, coach_id: coachId, member_name: "Cleo Member", coach_name: "Tia Coach", conversation_id: "conversation", title: "Squat technique", status: "READY", media_asset: null, created_at: "2026-09-08T12:00:00Z", updated_at: "2026-09-08T12:00:00Z" };
   await page.route("**/api/v1/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
-    if (path === "/api/v1/users/me") return route.fulfill({ json: { id: trainerId, role: "TRAINER", email: "trainer@example.test", is_active: true } });
+    if (path === "/api/v1/users/me") return route.fulfill({ json: { id: coachId, role: "COACH", email: "coach@example.test", is_active: true } });
     if (path === "/api/v1/submissions") return route.fulfill({ json: [submission] });
     if (path === `/api/v1/submissions/${submissionId}`) return route.fulfill({ json: submission });
     if (path === "/api/v1/conversations/conversation/messages") return route.fulfill({ json: [] });
@@ -101,7 +103,7 @@ test("trainer sees assigned submissions without creation or upload controls", as
   await page.goto("/submissions");
   await expect(page.getByRole("heading", { name: "Assigned submissions" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Create submission" })).toHaveCount(0);
-  await expect(page.getByText("Client: Cleo Client")).toBeVisible();
+  await expect(page.getByText("From Cleo Member")).toBeVisible();
   await page.getByRole("link", { name: /Squat technique/ }).click();
   await expect(page.getByRole("heading", { name: "Squat technique" })).toBeVisible();
   await expect(page.getByLabel("Movement clip")).toHaveCount(0);
@@ -137,9 +139,9 @@ test("plays private HLS, seeks, and renews access without replacing the video", 
   await page.route("**/api/v1/**", async (route) => {
     const url = new URL(route.request().url());
     if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" } });
-    if (url.pathname === "/api/v1/users/me") return route.fulfill({ json: { id: trainerId, role: "TRAINER", email: "trainer@example.test", is_active: true } });
+    if (url.pathname === "/api/v1/users/me") return route.fulfill({ json: { id: coachId, role: "COACH", email: "coach@example.test", is_active: true } });
     if (url.pathname === `/api/v1/submissions/${submissionId}`) return route.fulfill({ json: {
-      id: submissionId, client_id: clientId, trainer_id: trainerId, client_name: "Cleo Client", trainer_name: "Tia Trainer", conversation_id: "conversation", title: "Playback test", status: "READY",
+      id: submissionId, member_id: memberId, coach_id: coachId, member_name: "Cleo Member", coach_name: "Tia Coach", conversation_id: "conversation", title: "Playback test", status: "READY",
       created_at: "2026-09-08T12:00:00Z", updated_at: "2026-09-08T12:00:00Z",
       media_asset: { id: "asset", status: "READY", original_filename: "test-pattern.mp4", mime_type: "video/mp4", size_bytes: segment.length },
     } });

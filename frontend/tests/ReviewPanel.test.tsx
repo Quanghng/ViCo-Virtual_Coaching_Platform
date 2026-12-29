@@ -8,18 +8,18 @@ import type { User } from "@/lib/api/types";
 
 vi.mock("@/lib/api/client", () => ({ apiClient: { get: vi.fn(), post: vi.fn(), put: vi.fn() } }));
 
-const trainer: User = {
-  id: "trainer", email: "trainer@example.com", full_name: null, role: "TRAINER", is_active: true,
+const coach: User = {
+  id: "coach", email: "coach@example.com", full_name: null, role: "COACH", is_active: true,
 };
-const client: User = {
-  id: "client", email: "client@example.com", full_name: null, role: "CLIENT", is_active: true,
+const member: User = {
+  id: "member", email: "member@example.com", full_name: null, role: "MEMBER", is_active: true,
 };
 
-function renderPanel(user: User = trainer, status = "READY") {
+function renderPanel(user: User = coach, status = "READY") {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={queryClient}>
-      <ReviewPanel submissionId="submission" submissionStatus={status} trainerId="trainer" user={user} />
+      <ReviewPanel submissionId="submission" submissionStatus={status} coachId="coach" user={user} />
     </QueryClientProvider>,
   );
   return queryClient;
@@ -29,7 +29,7 @@ beforeEach(() => {
   vi.mocked(apiClient.get).mockRejectedValue({ isAxiosError: true, response: { status: 404 } });
   vi.mocked(apiClient.post).mockResolvedValue({
     data: {
-      id: "review", submission_id: "submission", trainer_id: "trainer", feedback: "Keep your hips level.",
+      id: "review", submission_id: "submission", coach_id: "coach", feedback: "Keep your hips level.",
       annotations: [{ id: "annotation", timestamp_seconds: 2.5, content: "Drive through the foot.", created_at: "2026-09-21T00:00:00Z" }],
       created_at: "2026-09-21T00:00:00Z", updated_at: "2026-09-21T00:00:00Z",
     },
@@ -37,7 +37,7 @@ beforeEach(() => {
 });
 
 describe("ReviewPanel", () => {
-  it("lets the assigned trainer add annotations and submit feedback", async () => {
+  it("lets the assigned coach add annotations and submit feedback", async () => {
     renderPanel();
     await waitFor(() => expect(screen.getByLabelText("Feedback")).toBeTruthy());
     fireEvent.change(screen.getByLabelText("Feedback"), { target: { value: "Keep your hips level." } });
@@ -54,30 +54,30 @@ describe("ReviewPanel", () => {
     }));
   });
 
-  it("does not show the composer to a client", async () => {
-    renderPanel(client);
+  it("does not show the composer to a member", async () => {
+    renderPanel(member);
     await waitFor(() => expect(screen.getByText("No review has been submitted yet.")).toBeTruthy());
     expect(screen.queryByLabelText("Feedback")).toBeNull();
   });
 
   it("renders a persisted review and annotations", async () => {
     vi.mocked(apiClient.get).mockResolvedValue({ data: {
-      id: "review", submission_id: "submission", trainer_id: "trainer", feedback: "Keep your hips level.",
+      id: "review", submission_id: "submission", coach_id: "coach", feedback: "Keep your hips level.",
       annotations: [{ id: "annotation", timestamp_seconds: 2.5, content: "Drive through the foot.", created_at: "2026-09-21T00:00:00Z" }],
       created_at: "2026-09-21T00:00:00Z", updated_at: "2026-09-21T00:00:00Z",
     } });
-    renderPanel(client, "REVIEWED");
+    renderPanel(member, "REVIEWED");
     await waitFor(() => expect(screen.getByText("Keep your hips level.")).toBeTruthy());
     expect(screen.getByText("2.5s")).toBeTruthy();
     expect(screen.getByText("Drive through the foot.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Edit review" })).toBeNull();
   });
 
-  it("lets the assigned trainer edit a submitted review", async () => {
+  it("lets the assigned coach edit a submitted review", async () => {
     const { data: review } = await apiClient.post("");
     vi.mocked(apiClient.get).mockResolvedValue({ data: review });
     vi.mocked(apiClient.put).mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ data: { ...review, feedback: "Edited feedback" } });
-    renderPanel(trainer, "REVIEWED");
+    renderPanel(coach, "REVIEWED");
 
     fireEvent.click(await screen.findByRole("button", { name: "Edit review" }));
     fireEvent.change(screen.getByLabelText("Feedback"), { target: { value: "Discarded" } });

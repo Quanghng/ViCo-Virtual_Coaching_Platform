@@ -1,6 +1,6 @@
 # ViCo — Virtual Coach
 
-Monorepo: clients upload short movement clips, trainers review them with timestamped annotations.
+Monorepo: members upload short movement clips, coaches review them with timestamped annotations.
 
 - `backend/` — FastAPI control plane (SQLAlchemy 2.0 async, Alembic, aio-pika, Redis, S3 client)
 - `worker/` — standalone FFmpeg media worker (RabbitMQ consumer, no HTTP, no DB, no JWT)
@@ -52,7 +52,7 @@ Worker: `docker compose up -d --build worker`; tests are in `worker/tests/`. The
 ## Backend conventions
 
 - Layering: routers (`app/api/v1/routers/`) handle HTTP only. Logic lives in `app/services/`. Services raise domain exceptions (`SubmissionNotFound`, `QuotaExceeded`, `MediaNotReady`, …) and routers map them to status codes.
-- Auth: `Depends(get_current_user)` or `Depends(RequireRole(UserRole.CLIENT, ...))` from `app/api/deps.py`.
+- Auth: `Depends(get_current_user)` or `Depends(RequireRole(UserRole.MEMBER, ...))` from `app/api/deps.py`.
 - Inaccessible and unknown resources both return **404**, so existence never leaks.
 - State transitions use conditional `UPDATE ... WHERE status IN (...) RETURNING` (`_guarded_transition` in `media_service.py`), so replayed or late events are no-ops. Media transitions sync the linked submission in the same transaction.
 - Timestamp columns are `TIMESTAMP WITHOUT TIME ZONE` with DB defaults. Compare them with SQL (`func.now() - timedelta(...)`); binding a tz-aware Python `datetime` fails in asyncpg.
@@ -62,6 +62,7 @@ Worker: `docker compose up -d --build worker`; tests are in `worker/tests/`. The
 ## Frontend conventions
 
 - The look follows `frontend/DESIGN.md`: colours come from the tokens in `app/globals.css`, shared components live in `components/`.
+- Wording: members and coaches are equals. Between people use names ("Feedback from Tia"), not roles. Show "Member", "Coach" or "Admin" (`roleLabels`) only where a label is needed, never the raw value. Avoid "student", "lesson", "learn" and "correction". "Client" means a software client (API, storage, Redis, query), never a person.
 - All API access goes through `lib/api/client.ts` plus React Query hooks in `lib/hooks/`. Components don't call Axios directly.
 - Uploads use `useMediaUpload()` and playback uses `useMediaPlayback()`. Signed URLs stay in memory and are never persisted or logged.
 - HTTP status → user message mapping lives in `submissionErrorMessage` (`lib/hooks/useSubmissions.ts`). Update it when the backend adds a status code.

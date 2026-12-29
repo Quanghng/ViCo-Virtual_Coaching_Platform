@@ -27,10 +27,10 @@ from app.services.playback_service import create_segment_ticket
 
 @pytest.fixture
 def playback_api():
-    owner = User(id=uuid.uuid4(), role=UserRole.CLIENT, is_active=True)
-    trainer = User(id=uuid.uuid4(), role=UserRole.TRAINER, is_active=True)
+    owner = User(id=uuid.uuid4(), role=UserRole.MEMBER, is_active=True)
+    coach = User(id=uuid.uuid4(), role=UserRole.COACH, is_active=True)
     submission = Submission(
-        id=uuid.uuid4(), client_id=owner.id, trainer_id=trainer.id
+        id=uuid.uuid4(), member_id=owner.id, coach_id=coach.id
     )
     asset_id = uuid.uuid4()
     prefix = f"derived/{owner.id}/{asset_id}"
@@ -44,7 +44,7 @@ def playback_api():
     )
     records = {
         (User, owner.id): owner,
-        (User, trainer.id): trainer,
+        (User, coach.id): coach,
         (Submission, submission.id): submission,
         (MediaAsset, asset.id): asset,
     }
@@ -66,7 +66,7 @@ def playback_api():
     app.dependency_overrides[get_db] = override_db
     app.dependency_overrides[get_storage] = lambda: storage
     with TestClient(app) as client:
-        yield client, db, storage, asset, owner, trainer, records
+        yield client, db, storage, asset, owner, coach, records
 
 
 def authorization(user):
@@ -105,24 +105,24 @@ def test_owner_receives_playlist_thumbnail_and_segment_access(playback_api):
 
 
 @pytest.mark.parametrize("linked", [True, False])
-@pytest.mark.parametrize("identity", ["owner", "trainer", "admin", "other_client", "other_trainer"])
+@pytest.mark.parametrize("identity", ["owner", "coach", "admin", "other_member", "other_coach"])
 def test_playback_access_matrix(playback_api, linked, identity):
-    client, db, storage, asset, owner, trainer, records = playback_api
+    client, db, storage, asset, owner, coach, records = playback_api
     if not linked:
         asset.submission_id = None
-    users = {"owner": owner, "trainer": trainer}
+    users = {"owner": owner, "coach": coach}
     user = users.get(identity) or User(
         id=uuid.uuid4(),
         role={
             "admin": UserRole.ADMIN,
-            "other_client": UserRole.CLIENT,
-            "other_trainer": UserRole.TRAINER,
+            "other_member": UserRole.MEMBER,
+            "other_coach": UserRole.COACH,
         }[identity],
         is_active=True,
     )
     records[User, user.id] = user
     db.scalar.return_value = user
-    allowed = identity in ("owner", "admin") or (identity == "trainer" and linked)
+    allowed = identity in ("owner", "admin") or (identity == "coach" and linked)
     response = client.get(f"/api/v1/media/{asset.id}/play", headers=authorization(user))
     assert response.status_code == (200 if allowed else 404)
     storage.reset_mock()
@@ -184,10 +184,10 @@ def test_segment_access_rechecks_account(playback_api, active):
     storage.create_presigned_get.assert_not_awaited()
 
 
-def test_segment_access_rechecks_trainer_assignment(playback_api):
-    client, _, storage, asset, _, trainer, records = playback_api
-    ticket = create_segment_ticket(trainer.id, asset.id)
-    records[Submission, asset.submission_id].trainer_id = uuid.uuid4()
+def test_segment_access_rechecks_coach_assignment(playback_api):
+    client, _, storage, asset, _, coach, records = playback_api
+    ticket = create_segment_ticket(coach.id, asset.id)
+    records[Submission, asset.submission_id].coach_id = uuid.uuid4()
     response = client.get(
         f"/api/v1/media/{asset.id}/play/segments/seg_000.ts", params={"ticket": ticket}
     )

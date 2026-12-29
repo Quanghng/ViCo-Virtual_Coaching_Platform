@@ -26,6 +26,8 @@ Run them in order: later phases use the test harness and health checks from earl
 - [x] Phase 9 — Safe public sign-up (done 2026-12-22)
 - [x] Phase 10a — Production deployment (code) (done 2026-12-29)
 - [x] Phase D1 — Design direction and foundations (done 2026-12-29)
+- [x] Role rename — `MEMBER` and `COACH` everywhere, before D2 (done 2026-12-29)
+- [x] Verified coach badge — separate from approval, before D2 (done 2026-12-29)
 - [ ] Phase D2 — Core journey design ← **current priority**
 - [ ] Phase D3 — Remaining screens and final polish
 - [ ] Phase 10b — Live and private pilot → **M1**
@@ -296,11 +298,11 @@ The agent writes this checklist into `docs/phase-7-notes.md` and stops. Do all o
 
 Goal (decided 2026-12-22): open ViCo to the public as soon as possible, with a finished product rather than a demo.
 
-**How to choose work:** a task belongs before launch only if, without it, a new user can't complete sign up → choose a trainer → upload → get a review → chat, or launching would be unsafe or unlawful. Everything else goes to "After launch". The design phases D1–D3 are the one agreed exception. No new infrastructure beyond what a phase lists.
+**How to choose work:** a task belongs before launch only if, without it, a new user can't complete sign up → choose a coach → upload → get a review → chat, or launching would be unsafe or unlawful. Everything else goes to "After launch". The design phases D1–D3 are the one agreed exception. No new infrastructure beyond what a phase lists.
 
 | Milestone | Reached after | Meaning |
 |---|---|---|
-| **M1 — Private pilot** | Phase 10b | ViCo is online; 1 trainer and 3–5 clients use it with real clips |
+| **M1 — Private pilot** | Phase 10b | ViCo is online; 1 coach and 3–5 members use it with real clips |
 | **M2 — Feature complete** | Phase 14 | Nothing a public user needs is missing |
 | **M3 — Public launch** | Phase 15 | Sign-up is announced publicly |
 
@@ -371,11 +373,12 @@ One server running Docker Compose. S3, SNS and CloudFront stay as verified in Ph
 Decided 2026-12-29: ViCo works end to end in local development, so the whole interface is designed and polished **before** going live. These phases take over the visual work that was in Phase 14. Checkpoint 10 (domain, server, AWS) is a human task and can be done meanwhile.
 
 **Rules for D1–D3** (on top of the rules for every phase)
-- Only `frontend/` changes, plus docs. No changes to `backend/`, `worker/`, API contracts or the database.
+- Only `frontend/` changes, plus docs. No changes to `backend/`, `worker/`, API contracts or the database. Two approved exceptions (2026-12-29), each done as a separate change before D2: the role rename from `CLIENT`/`TRAINER` to `MEMBER`/`COACH`, and the verified coach badge (`is_verified`, set by an admin on `/admin`).
 - `frontend/lib/` (API client, auth, hooks) stays as it is. In particular, `useMediaPlayback` and `useMediaUpload` keep their behaviour. A screen that seems to need a change there is reported, not worked around.
 - The existing Vitest and Playwright tests are the safety net: labels, roles and button names they use stay the same. If a wording or navigation change makes a test edit necessary, change only that selector and list it in the notes. Never drop an assertion.
 - Native `<select>`, `<input>` and `<video>` stay, restyled. No component library or animation library; Tailwind 4 and `lucide-react` are enough.
 - The design stays category-neutral (decided 2026-12-29): badminton comes first, then gym, other sports, maybe yoga or cooking. No motif, icon or wording from one category in the shared interface. Separate designs per category come later.
+- Wording follows `frontend/DESIGN.md`: members and coaches are equals, names rather than roles between people, never a raw role value.
 - Colours, type, spacing and radii come from tokens in `app/globals.css`, never one-off values in a component.
 
 ### Phase D1 — Design direction and foundations
@@ -395,9 +398,9 @@ Decided 2026-12-29: ViCo works end to end in local development, so the whole int
 
 **Scope**
 - Submission detail as a review workspace: the video is the main element, with review and chat beside it on desktop and below it on a phone.
-- Reviewing without typing seconds: the trainer fills an annotation's time from the player's current position, and clicking an annotation's time seeks the video. Times read as `0:02.5`. The API still receives seconds.
+- Reviewing without typing seconds: the coach fills an annotation's time from the player's current position, and clicking an annotation's time seeks the video. Times read as `0:02.5`. The API still receives seconds.
 - The timeline: a time ruler under the video with a marker per note, as chosen in D1. Markers sit on one row, and a label that would overlap the previous one moves down a row.
-- Submission list: thumbnail-free cards or rows with clear status, and the new-submission form with a readable trainer choice.
+- Submission list: thumbnail-free cards or rows with clear status, and the new-submission form with a readable coach choice.
 - Upload: clear drop/select area, progress and processing steps in plain language, camera recording from a phone through the native file input.
 - Loading, empty and error states on each of these screens.
 
@@ -405,14 +408,14 @@ Decided 2026-12-29: ViCo works end to end in local development, so the whole int
 
 **Max retries:** 2.
 
-**Done when:** the suites above pass, new tests cover filling the time from the player and seeking from an annotation, and I've approved phone and desktop screenshots for client and trainer.
+**Done when:** the suites above pass, new tests cover filling the time from the player and seeking from an annotation, and I've approved phone and desktop screenshots for member and coach.
 
 ### Phase D3 — Remaining screens and final polish
 
 **Scope**
-- Public landing page saying what ViCo is, with sign-up for clients and trainers. Signed-in users still land on their submissions.
-- Sign-in and sign-up, account, trainer profile, admin board, not-found page, page titles and favicon.
-- First steps for new clients and trainers, including a trainer waiting for approval.
+- Public landing page saying what ViCo is, with sign-up for members and coaches. Signed-in users still land on their submissions.
+- Sign-in and sign-up, account, coach profile, admin board, not-found page, page titles and favicon.
+- First steps for new members and coaches, including a coach waiting for approval.
 - Accessibility: keyboard use, labels, contrast, focus, reduced motion. An automated check (axe) in Playwright.
 - One consistency pass over every screen against `DESIGN.md`.
 
@@ -429,7 +432,7 @@ Decided 2026-12-29: ViCo works end to end in local development, so the whole int
 
 **Max retries:** 2.
 
-**Done when:** you've completed the whole journey on the live domain with one client and one trainer account, from a phone and a computer. **M1 reached: start the pilot, and keep going with Phase 11 while it runs.**
+**Done when:** you've completed the whole journey on the live domain with one member and one coach account, from a phone and a computer. **M1 reached: start the pilot, and keep going with Phase 11 while it runs.**
 
 ## Phase 11 — Email: verification, password reset, "review ready"
 
@@ -437,7 +440,7 @@ Decided 2026-12-29: ViCo works end to end in local development, so the whole int
 - The notification worker from §8.2, consuming `notify.events` and sending through SMTP settings, so the provider can be changed. Local development uses a mail catcher. This replaces B5.
 - Email verification. Unverified users can sign in but can't create submissions or upload. Existing accounts count as verified.
 - Password reset with a single-use link that expires. The response never reveals whether an account exists, and a reset ends existing sessions.
-- A "your review is ready" email to the client and a "new submission" email to the trainer.
+- A "your review is ready" email to the member and a "new submission" email to the coach.
 - Tokens are stored hashed and never logged.
 
 **Out of scope:** marketing email, push notifications, per-event preferences.
@@ -464,7 +467,7 @@ A failed upload is a dead end today. This is B2.
 Clips show identifiable people, so users must be able to remove them.
 
 **Scope**
-- Clients can delete a submission: rows, source clip and derived files. Users can delete their account, and an admin can deactivate one.
+- Members can delete a submission: rows, source clip and derived files. Users can delete their account, and an admin can deactivate one.
 - Storage deletion is retried until it succeeds, so a storage error never leaves clips behind silently.
 - Users can download their own account data.
 - Privacy policy and terms pages, linked at sign-up, with the acceptance recorded.
@@ -488,7 +491,7 @@ Uses the pilot feedback. This phase changes the interface, not the architecture.
 
 **Max retries:** 2.
 
-**Done when:** Playwright covers the full client and trainer journeys at phone and desktop sizes, an automated accessibility check finds no serious issues, and you've approved the screens. **M2 reached.**
+**Done when:** Playwright covers the full member and coach journeys at phone and desktop sizes, an automated accessibility check finds no serious issues, and you've approved the screens. **M2 reached.**
 
 ## Phase 15 — Public launch
 
@@ -512,8 +515,8 @@ Someone who has never seen ViCo completes the whole journey without help. Then y
 
 - **B1 — Chat pagination:** cursor pagination for `/conversations/{id}/messages` beyond 100 messages, plus "load older" in `ChatPanel`. Do this earlier if a pilot conversation gets close to 100 messages.
 - **B4 — `submission_updated` SSE event:** reduces polling, as §9 suggests.
-- **Payments:** decide after the pilot whether trainers or ViCo charge, and how.
-- Trainer search and ratings, voice or video feedback, a mobile app, more servers.
+- **Payments:** decide after the pilot whether coaches or ViCo charge, and how.
+- Coach search and ratings, voice or video feedback, a mobile app, more servers.
 
 B2, B3 and B5 are now Phases 12, 8 and 11.
 

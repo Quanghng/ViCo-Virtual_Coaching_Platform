@@ -8,11 +8,12 @@ import { ArrowLeft, ArrowRight, RefreshCw } from "lucide-react";
 import { Button } from "@/components/Button";
 import { Message } from "@/components/Message";
 import { StatusBadge } from "@/components/StatusBadge";
+import { VerifiedBadge } from "@/components/VerifiedBadge";
 import type { SubmissionStatus } from "@/lib/api/types";
 import { useCurrentUser } from "@/lib/hooks/useCurrentUser";
 import { useRealtimeEvents } from "@/lib/hooks/useRealtimeEvents";
 import { SUBMISSION_PAGE_SIZE, submissionErrorMessage, submissionStatusLabels, useCreateSubmission, useSubmissions } from "@/lib/hooks/useSubmissions";
-import { trainerErrorMessage, useTrainers } from "@/lib/hooks/useTrainers";
+import { coachErrorMessage, useCoaches } from "@/lib/hooks/useCoaches";
 
 export function SubmissionList() {
   const user = useCurrentUser();
@@ -20,19 +21,19 @@ export function SubmissionList() {
   const [status, setStatus] = useState<SubmissionStatus | "">("");
   const [offset, setOffset] = useState(0);
   const [title, setTitle] = useState("");
-  const [trainerId, setTrainerId] = useState("");
+  const [coachId, setCoachId] = useState("");
   const submissions = useSubmissions(userId, status, offset);
   const create = useCreateSubmission(userId);
-  const trainers = useTrainers(user.data?.role === "CLIENT" ? userId : undefined);
-  const trainer = trainers.data?.find((t) => t.id === trainerId);
+  const coaches = useCoaches(user.data?.role === "MEMBER" ? userId : undefined);
+  const coach = coaches.data?.find((t) => t.id === coachId);
   useRealtimeEvents(!!userId);
   const router = useRouter();
 
   async function handleCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (create.isPending || !title.trim() || !trainer) return;
+    if (create.isPending || !title.trim() || !coach) return;
     try {
-      const submission = await create.mutateAsync({ title: title.trim(), trainer_id: trainer.id });
+      const submission = await create.mutateAsync({ title: title.trim(), coach_id: coach.id });
       router.push(`/submissions/${submission.id}`);
     } catch {
       return;
@@ -46,14 +47,14 @@ export function SubmissionList() {
     <>
       <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1>{user.data.role === "TRAINER" ? "Assigned submissions" : user.data.role === "ADMIN" ? "All submissions" : "My submissions"}</h1>
+          <h1>{user.data.role === "COACH" ? "Assigned submissions" : user.data.role === "ADMIN" ? "All submissions" : "My submissions"}</h1>
         </div>
         <Button variant="icon" title="Refresh submissions" aria-label="Refresh submissions" onClick={() => void submissions.refetch()} disabled={submissions.isFetching}>
           <RefreshCw size={18} aria-hidden="true" />
         </Button>
       </header>
 
-      {user.data.role === "CLIENT" && (
+      {user.data.role === "MEMBER" && (
         <section className="mb-8 border-y py-6" aria-labelledby="new-submission">
           <h2 id="new-submission" className="mb-4">New submission</h2>
           <form onSubmit={handleCreate} className="grid gap-4 sm:grid-cols-2">
@@ -62,17 +63,19 @@ export function SubmissionList() {
               <input id="submission-title" required maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} disabled={create.isPending} className="w-full field" />
             </div>
             <div className="min-w-0">
-              <label htmlFor="trainer" className="mb-1 block text-sm">Trainer</label>
-              <select id="trainer" required value={trainer ? trainerId : ""} onChange={(event) => setTrainerId(event.target.value)} disabled={create.isPending || !trainers.data?.length} className="w-full field">
-                <option value="">{trainers.isPending ? "Loading trainers..." : "Choose a trainer"}</option>
-                {trainers.data?.map((t) => <option key={t.id} value={t.id}>{[t.full_name ?? "Unnamed trainer", t.specialization].filter(Boolean).join(" - ")}</option>)}
+              <label htmlFor="coach" className="mb-1 block text-sm">Coach</label>
+              <select id="coach" required value={coach ? coachId : ""} onChange={(event) => setCoachId(event.target.value)} disabled={create.isPending || !coaches.data?.length} className="w-full field">
+                <option value="">{coaches.isPending ? "Loading coaches..." : "Choose a coach"}</option>
+                {coaches.data?.map((t) => <option key={t.id} value={t.id}>{[t.full_name ?? "Unnamed coach", t.is_verified && "Verified", t.specialization].filter(Boolean).join(" - ")}</option>)}
               </select>
-              {trainers.isError && <Message tone="error" className="mt-1 text-sm">{trainerErrorMessage(trainers.error)}</Message>}
-              {trainers.data?.length === 0 && <p className="mt-1 text-sm text-muted">No trainers are available yet.</p>}
-              {trainer?.bio && <p className="mt-2 whitespace-pre-wrap wrap-break-word text-sm text-muted">{trainer.bio}</p>}
+              {coaches.isError && <Message tone="error" className="mt-1 text-sm">{coachErrorMessage(coaches.error)}</Message>}
+              {coaches.data?.length === 0 && <p className="mt-1 text-sm text-muted">No coaches are available yet.</p>}
+              {/* Names and specializations are free text, so only this badge proves the option's "Verified". */}
+              {coach?.is_verified && <p className="mt-2"><VerifiedBadge /></p>}
+              {coach?.bio && <p className="mt-2 whitespace-pre-wrap wrap-break-word text-sm text-muted">{coach.bio}</p>}
             </div>
             {create.isError && <Message tone="error" className="sm:col-span-2">{submissionErrorMessage(create.error)}</Message>}
-            <Button variant="primary" type="submit" disabled={create.isPending || !title.trim() || !trainer} className="justify-self-start">
+            <Button variant="primary" type="submit" disabled={create.isPending || !title.trim() || !coach} className="justify-self-start">
               {create.isPending ? "Creating..." : "Create submission"}
             </Button>
           </form>
@@ -98,7 +101,7 @@ export function SubmissionList() {
                 <Link href={`/submissions/${submission.id}`} className="grid min-w-0 gap-2 px-1 py-4 hover:bg-panel sm:grid-cols-[minmax(0,1fr)_12rem]">
                   <div className="min-w-0">
                     <p className="wrap-break-word font-medium">{submission.title}</p>
-                    <p className="mt-1 wrap-break-word text-xs text-muted">{user.data.role === "TRAINER" ? `Client: ${submission.client_name ?? "Unnamed client"}` : `Trainer: ${submission.trainer_name ?? "Unnamed trainer"}`}</p>
+                    <p className="mt-1 wrap-break-word text-xs text-muted">{user.data.role === "COACH" ? `From ${submission.member_name ?? "Unnamed member"}` : `To ${submission.coach_name ?? "Unnamed coach"}`}</p>
                   </div>
                   <div className="text-sm sm:text-right">
                     <p><StatusBadge status={submission.status} /></p>

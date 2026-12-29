@@ -8,7 +8,7 @@ import { Message } from "@/components/Message";
 import { MessageRenderer } from "@/app/submissions/_components/MessageRenderer";
 import { messageErrorMessage, useMessages, usePostMessage } from "@/lib/hooks/useMessages";
 
-export function ChatPanel({ conversationId, userId }: { conversationId: string; userId: string }) {
+export function ChatPanel({ conversationId, userId, coachName }: { conversationId: string; userId: string; coachName: string | null }) {
   const messages = useMessages(userId, conversationId);
   const post = usePostMessage(userId, conversationId);
   const [draft, setDraft] = useState("");
@@ -34,7 +34,7 @@ export function ChatPanel({ conversationId, userId }: { conversationId: string; 
       {messages.isError && <Message tone="error" className="mt-2">{messageErrorMessage(messages.error)}</Message>}
       {messages.data && (
         <ul ref={listRef} aria-live="polite" className="mt-4 flex max-h-96 flex-col gap-2 overflow-y-auto">
-          {messages.data.map((message) => <MessageRenderer key={message.id} message={message} userId={userId} />)}
+          {messages.data.map((message) => <MessageRenderer key={message.id} message={message} userId={userId} coachName={coachName} />)}
           {messages.data.length === 0 && <li className="text-sm text-muted">No messages yet.</li>}
         </ul>
       )}

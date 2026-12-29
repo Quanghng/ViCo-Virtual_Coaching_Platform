@@ -32,7 +32,7 @@ _UPLOAD_WINDOW_SECONDS = 60 * 60
 )
 async def request_upload(
     payload: UploadRequest,
-    current_user: User = Depends(RequireRole(UserRole.CLIENT, UserRole.ADMIN)),
+    current_user: User = Depends(RequireRole(UserRole.MEMBER, UserRole.ADMIN)),
     db: AsyncSession = Depends(get_db, scope="function"),
     storage: StorageClient = Depends(get_storage),
     limiter: redis.Redis = Depends(get_redis),

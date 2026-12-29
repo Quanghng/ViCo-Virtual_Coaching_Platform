@@ -287,56 +287,68 @@ Important fields include:
 
 Supported roles:
 
-* `CLIENT`
-* `TRAINER`
+* `MEMBER`
+* `COACH`
 * `ADMIN`
 
 Users have relationships to their corresponding profiles and submissions.
 
+Until migration `f3b8c1d5a7e2` these roles were `CLIENT` and `TRAINER`; the phase notes still use the old names.
+Access tokens carry a `role` claim, but authorization always reads the role from the database, so a role
+change applies to people who are already signed in.
+
+Members and coaches are equals. The interface uses names between people and shows "Member", "Coach" or
+"Admin" only where a label is needed, never the raw value. The full wording rule is in `frontend/DESIGN.md`.
+
 ---
 
-## 6.2 TrainerProfile
+## 6.2 CoachProfile
 
 One-to-one relationship with `User`.
 
-Contains trainer-specific information such as:
+Contains coach-specific information such as:
 
 * Bio
 * Hourly rate
 * Specialties
 
-Trainer specialties use a many-to-many relationship with `Specialty`.
+Coach specialties use a many-to-many relationship with `Specialty`.
 
-Implemented so far: `bio`, one free-text `specialization`, and `is_approved`. A row is
-created on the trainer's first profile edit or approval; no row means unapproved.
+Implemented so far: `bio`, one free-text `specialization`, `is_approved` and `is_verified`. A row is
+created on the coach's first profile edit or approval; no row means unapproved and unverified.
+Approval decides whether members can see and choose a coach. Verification only adds a "Verified"
+badge and puts the coach first in the list.
 Hourly rate and `Specialty` do not exist yet.
 
-### Trainer API
+### Coach API
 
-* `GET /api/v1/trainers` lists active, approved trainers (ID, name, specialization, bio)
-  for any signed-in user. It never returns emails.
-* `GET` and `PUT /api/v1/trainers/me` let a trainer read and replace their own name,
-  specialization and bio, and see their approval state.
-* `POST /api/v1/trainers/{id}/approve` is admin-only. A user who is not a trainer gives `404`.
+* `GET /api/v1/coaches` lists active, approved coaches (ID, name, specialization, bio,
+  `is_verified`) for any signed-in user, verified coaches first, then by name. It never returns emails.
+* `GET` and `PUT /api/v1/coaches/me` let a coach read and replace their own name,
+  specialization and bio, and see their approval and verification state.
+* `POST /api/v1/coaches/{id}/approve` is admin-only. A user who is not a coach gives `404`.
+* `POST` and `DELETE /api/v1/coaches/{id}/verify` add and remove the verified badge, admin-only.
+  A user who is not a coach gives `404`; verifying an unapproved coach gives `409`.
+* Submissions return `coach_is_verified`, the coach's current state, next to `coach_name`.
 
 ---
 
-## 6.3 ClientProfile
+## 6.3 MemberProfile
 
 One-to-one relationship with `User`.
 
-Contains client-specific profile information.
+Contains member-specific profile information.
 
 ---
 
 ## 6.4 Submission
 
-Represents a client submission assigned to a trainer.
+Represents a member's submission assigned to a coach.
 
 A submission connects:
 
-* Client
-* Trainer
+* Member
+* Coach
 * Conversation
 
 Submission lifecycle:
@@ -359,18 +371,18 @@ A `FAILED` state is available for unsuccessful processing.
 
 ### Initial Submission API
 
-* `POST /api/v1/submissions` accepts `trainer_id` and `title`. Only a client can
-  create a submission; its client identity comes from authentication. The assigned
-  trainer must be active, approved and have the `TRAINER` role; otherwise `422`.
+* `POST /api/v1/submissions` accepts `coach_id` and `title`. Only a member can
+  create a submission; its member identity comes from authentication. The assigned
+  coach must be active, approved and have the `COACH` role; otherwise `422`.
 * Creation inserts a `DRAFT` submission and a dedicated conversation record in
   one transaction. The conversation is a persistence foundation, not a chat API.
 * `GET /api/v1/submissions` supports `status`, `limit` (1-100, default 20), and
-  `offset`. Clients see their own submissions, trainers see assigned submissions,
+  `offset`. Members see their own submissions, coaches see assigned submissions,
   and administrators can see all submissions.
 * `GET /api/v1/submissions/{id}` returns submission metadata and its source asset
   metadata. Inaccessible and unknown submissions both return `404`.
 * `POST /api/v1/media/request-upload` accepts an optional `submission_id`. Only
-  that submission's client can attach an upload. A conditional update reserves
+  that submission's member can attach an upload. A conditional update reserves
   the draft and moves it to `PENDING`; duplicate requests return `409`.
 * This initial version allows one source asset per submission and one conversation
   per submission. Existing standalone uploads remain supported with a null
@@ -410,7 +422,7 @@ A media asset belongs to a submission or review depending on its purpose.
 
 ## 6.6 Review
 
-Represents trainer feedback for a submission.
+Represents coach feedback for a submission.
 
 A review may contain:
 
@@ -419,9 +431,9 @@ A review may contain:
 * Video feedback
 * Timestamped annotations
 
-The assigned trainer can edit a submitted review with `PUT /api/v1/reviews/{submission_id}`,
+The assigned coach can edit a submitted review with `PUT /api/v1/reviews/{submission_id}`,
 which replaces the feedback and the whole annotation list. Each edit adds a SYSTEM chat
-message, which also refreshes the client's open page. Earlier versions are not kept.
+message, which also refreshes the member's open page. Earlier versions are not kept.
 
 ---
 
@@ -429,7 +441,7 @@ message, which also refreshes the client's open page. Earlier versions are not k
 
 Represents a timestamped annotation associated with a review.
 
-Annotations allow trainers to attach feedback to specific points in a video timeline.
+Annotations allow coaches to attach feedback to specific points in a video timeline.
 
 ---
 
@@ -456,10 +468,10 @@ The frontend uses the message type to determine how the message should be render
 
 Indexes should reflect actual query patterns.
 
-For example, trainer inbox queries should use a composite index such as:
+For example, coach inbox queries should use a composite index such as:
 
 ```text
-(trainer_id, status)
+(coach_id, status)
 ```
 
 Conversation timelines should have appropriate indexes on their conversation and ordering fields.
@@ -528,7 +540,7 @@ the reason (`rejected`).
 
 Requeue only after fixing the cause. FAILED is terminal (`mark_failed` and the other
 guards never leave it), so replaying a `media.uploaded` for an asset that already
-failed re-runs the worker but cannot revive the asset. The client must upload again.
+failed re-runs the worker but cannot revive the asset. The member must upload again.
 Replaying a `media.status.dead` event does apply, as long as the asset is still in
 the matching state. To move messages back, enable the shovel plugins once:
 
@@ -722,7 +734,7 @@ Example:
 ```python
 @app.post("/submissions")
 async def create_submission(
-    user: User = Depends(RequireRole(Role.CLIENT)),
+    user: User = Depends(RequireRole(UserRole.MEMBER)),
     db: AsyncSession = Depends(get_db),
 ):
     ...
@@ -757,7 +769,7 @@ GET /api/v1/media/{asset_id}/play
 Authorization should verify that the current user has a legitimate relationship with the asset, such as:
 
 * Asset owner
-* Assigned trainer
+* Assigned coach
 * Authorized administrator
 
 Signed URLs should have a short expiration period.
@@ -838,7 +850,7 @@ Suggested high-level domains:
 ```text
 /api/v1/auth
 /api/v1/users
-/api/v1/trainers
+/api/v1/coaches
 /api/v1/submissions
 /api/v1/media
 /api/v1/reviews
@@ -948,9 +960,10 @@ chat (`Message` model, `/conversations/{id}/messages`, server-written MEDIA_SUBM
 REVIEW and SYSTEM entries, `message_created` SSE event, chat panel). Chat has
 no pagination beyond the first 100 messages.
 For manual testing, the Account page (`/profile`) handles sign-up, sign-in, sign-out
-and the trainer's own profile, and an admin-only `GET /api/v1/users` backs the `/admin` user
-board, where admins approve trainers. New trainers start unapproved; trainers who existed
-before migration `c5a8d2f4b6e1` are approved. A name is required at sign-up. ADMIN accounts cannot be registered through the API; promote one in SQL.
+and the coach's own profile, and an admin-only `GET /api/v1/users` backs the `/admin` user
+board, where admins approve coaches and add or remove their Verified badge. New coaches start unapproved; coaches who existed
+before migration `c5a8d2f4b6e1` are approved. At sign-up people choose "I want feedback" (`MEMBER`) or
+"I give feedback" (`COACH`). A name is required at sign-up. ADMIN accounts cannot be registered through the API; promote one in SQL.
 Public sign-up is protected: login, registration and upload requests are rate limited through
 Redis (429 with `Retry-After`; limits are not enforced while Redis is down), and emails are unique
 and compared regardless of case (`ix_users_email_lower`). `X-Forwarded-For` is read only when the
@@ -1002,8 +1015,8 @@ integration tests live in `backend/tests/integration/test_submissions.py` and re
 an explicitly selected disposable `acp_test_*` database. They cover authorization,
 concurrent upload reservation, rollback, lifecycle guards, and migration roundtrips.
 
-The Next.js submission UI uses the existing REST contracts. Clients choose from a picker
-of active, approved trainers, and submissions show participant names instead of IDs. Queries are scoped by
+The Next.js submission UI uses the existing REST contracts. Members choose from a picker
+of active, approved coaches, and submissions show participant names instead of IDs. Queries are scoped by
 user ID and refreshed on mount, focus, reconnection, SSE connection, and media
 events. Lists poll every five seconds; detail polling stops at terminal states.
 Transient failures retain polling; authorization/not-found errors stop it.
@@ -1018,17 +1031,17 @@ not verification of the full media-processing infrastructure.
 
 The end-to-end submission workflow was manually verified in local development
 against the real stack (Docker Compose PostgreSQL, MinIO, RabbitMQ, Redis, and the
-worker container): client draft creation, a linked direct-to-MinIO upload, the
+worker container): member draft creation, a linked direct-to-MinIO upload, the
 storage webhook, worker transcoding, and persisted status recovery in the Next.js
 UI all completed successfully. The opt-in test `backend/tests/e2e/test_media_pipeline.py`
 (`VICO_TEST_E2E=1`, needs the compose stack and uvicorn) now automates it: a presigned
 PUT of a committed 2 KB MP4 reaches READY on both the asset and the submission through
 the MinIO webhook, RabbitMQ and the worker; `/play`, the signed playlist and thumbnail,
-and a segment 307 are fetched for the client and the assigned trainer. A non-video
+and a segment 307 are fetched for the member and the assigned coach. A non-video
 upload reaches FAILED. The test deletes its users, rows and objects.
 
 The backend now implements `GET /api/v1/media/{asset_id}/play` for active owners,
-assigned trainers, and administrators. It returns five-minute signed playlist and
+assigned coaches, and administrators. It returns five-minute signed playlist and
 thumbnail URLs plus a `segment_url_template` carrying an asset-scoped playback
 ticket. Segment requests recheck authorization and redirect to storage with a TTL
 bounded by that ticket. Only managed artifact paths are signed; neither manifests
@@ -1124,8 +1137,8 @@ the opt-in `backend/tests/e2e/test_media_pipeline.py`; retry/dead-letter and rea
 * [x] Connect signed GET URL generation to an authorized playback API, including segment access.
 * [x] Block public `ADMIN` registration and add API regression tests (`backend/tests/api/test_auth_registration_api.py`).
 * [x] Verify object storage remains private (`backend/tests/integration/test_storage_privacy.py`, `backend/tests/unit/test_no_storage_key_leakage.py`).
-* [x] Verify authorization for every protected media asset (PostgreSQL integration tests cover owner/assigned-trainer/admin/outsider/inactive cases for playback, segments, uploads, submissions, reviews and conversations).
-* [x] Test trainer/client/admin authorization boundaries (route sweep: `backend/tests/api/test_authorization_boundaries_api.py` checks every non-public route rejects anonymous/invalid tokens, plus role gates; resource-level cases remain under "Verify authorization for every protected media asset").
+* [x] Verify authorization for every protected media asset (PostgreSQL integration tests cover owner/assigned-coach/admin/outsider/inactive cases for playback, segments, uploads, submissions, reviews and conversations).
+* [x] Test coach/member/admin authorization boundaries (route sweep: `backend/tests/api/test_authorization_boundaries_api.py` checks every non-public route rejects anonymous/invalid tokens, plus role gates; resource-level cases remain under "Verify authorization for every protected media asset").
 
 ---
 
@@ -1146,10 +1159,12 @@ the opt-in `backend/tests/e2e/test_media_pipeline.py`; retry/dead-letter and rea
 
 Scope and acceptance checks for Iterations 6 and 7 are in `PLAN.md`.
 
-* [x] Trainer approval, trainer list and names instead of IDs (Phase 8; PostgreSQL API tests in `test_submissions.py`, Playwright picker test).
+* [x] Coach approval, coach list and names instead of IDs (Phase 8; PostgreSQL API tests in `test_submissions.py`, Playwright picker test).
 * [x] Rate limits and production safety checks for public sign-up (Phase 9; `test_rate_limits_api.py`, and `test_safe_signup.py` on real PostgreSQL and Redis).
 * [x] Production deployment code for one server with HTTPS and backups (Phase 10a; verified locally through Caddy, see `docs/phase-10a-notes.md`).
 * [x] Design direction, tokens, shared components and role-based navigation (Phase D1; see `frontend/DESIGN.md`).
+* [x] Roles renamed to `MEMBER` and `COACH` in the database, API, code and interface (before D2; `test_role_rename_migration.py`).
+* [x] Verified coach badge, separate from approval (before D2; migration `b6e2d9a4c1f8`, PostgreSQL API tests in `test_submissions.py`).
 * [ ] Core journey design: submission list, upload, review workspace, chat (Phase D2; current priority).
 * [ ] Landing page, onboarding, remaining screens and accessibility (Phase D3).
 * [ ] Live verification and private pilot (Phase 10b).

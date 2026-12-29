@@ -6,6 +6,7 @@ import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/Button";
 import { Message } from "@/components/Message";
 import { StatusBadge } from "@/components/StatusBadge";
+import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { MediaUploader } from "@/app/upload/_components/MediaUploader";
 import { ChatPanel } from "@/app/submissions/_components/ChatPanel";
 import { MediaPlayer } from "@/app/submissions/_components/MediaPlayer";
@@ -39,8 +40,8 @@ export function SubmissionDetail({ submissionId }: { submissionId: string }) {
             <p role="status" className="mt-3"><StatusBadge status={submission.status} /></p>
           </header>
           <dl className="grid gap-4 border-y py-6 text-sm sm:grid-cols-2">
-            <div className="min-w-0"><dt className="text-muted">Trainer</dt><dd className="mt-1 wrap-break-word">{submission.trainer_name ?? "Unnamed trainer"}</dd></div>
-            <div className="min-w-0"><dt className="text-muted">Client</dt><dd className="mt-1 wrap-break-word">{submission.client_name ?? "Unnamed client"}</dd></div>
+            <div className="min-w-0"><dt className="text-muted">Coach</dt><dd className="mt-1 wrap-break-word">{submission.coach_name ?? "Unnamed coach"}</dd>{submission.coach_is_verified && <dd className="mt-1"><VerifiedBadge /></dd>}</div>
+            <div className="min-w-0"><dt className="text-muted">Member</dt><dd className="mt-1 wrap-break-word">{submission.member_name ?? "Unnamed member"}</dd></div>
             <div><dt className="text-muted">Submitted</dt><dd className="mt-1"><time dateTime={submission.created_at}>{new Date(submission.created_at).toLocaleString()}</time></dd></div>
             <div><dt className="text-muted">Last updated</dt><dd className="mt-1"><time dateTime={submission.updated_at}>{new Date(submission.updated_at).toLocaleString()}</time></dd></div>
           </dl>
@@ -55,9 +56,9 @@ export function SubmissionDetail({ submissionId }: { submissionId: string }) {
             </section>
           )}
           {submission.status === "FAILED" && <Message tone="error" className="mt-6">Processing failed. This submission cannot accept another upload.</Message>}
-          <ReviewPanel submissionId={submission.id} submissionStatus={submission.status} trainerId={submission.trainer_id} user={user.data} />
-          <ChatPanel conversationId={submission.conversation_id} userId={user.data.id} />
-          {submission.client_id === userId && user.data.role === "CLIENT" && (
+          <ReviewPanel submissionId={submission.id} submissionStatus={submission.status} coachId={submission.coach_id} user={user.data} />
+          <ChatPanel conversationId={submission.conversation_id} userId={user.data.id} coachName={submission.coach_name} />
+          {submission.member_id === userId && user.data.role === "MEMBER" && (
             <div className="mt-6">
               <MediaUploader key={submission.id} submissionId={submission.id} disabled={submission.status !== "DRAFT" || submission.media_asset !== null} />
             </div>

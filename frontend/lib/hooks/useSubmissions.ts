@@ -27,7 +27,7 @@ export function submissionErrorMessage(error: unknown): string {
       case 404: return "Submission not found or access unavailable.";
       case 409: return "This submission already has an upload reserved.";
       case 413: return "The file is too large or would exceed your storage quota.";
-      case 422: return "Check the title and choose an available trainer.";
+      case 422: return "Check the title and choose an available coach.";
     }
   }
   return rateLimitMessage(error) ?? "Could not reach the service. Please try again.";

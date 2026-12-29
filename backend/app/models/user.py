@@ -10,14 +10,14 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.base import Base, TimestampMixin
 
 if TYPE_CHECKING:
-    from app.models.client_profile import ClientProfile
+    from app.models.coach_profile import CoachProfile
+    from app.models.member_profile import MemberProfile
     from app.models.submission import Submission
-    from app.models.trainer_profile import TrainerProfile
 
 
 class UserRole(str, enum.Enum):
-    CLIENT = "CLIENT"
-    TRAINER = "TRAINER"
+    MEMBER = "MEMBER"
+    COACH = "COACH"
     ADMIN = "ADMIN"
 
 
@@ -35,27 +35,27 @@ class User(Base, TimestampMixin):
     full_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     role: Mapped[UserRole] = mapped_column(
         SAEnum(UserRole, name="user_role", native_enum=True),
-        default=UserRole.CLIENT,
+        default=UserRole.MEMBER,
         nullable=False,
     )
     is_active: Mapped[bool] = mapped_column(default=True, nullable=False)
 
     __table_args__ = (Index("ix_users_email_lower", func.lower(email), unique=True),)
 
-    client_submissions: Mapped[list["Submission"]] = relationship(
-        back_populates="client", foreign_keys="Submission.client_id", passive_deletes="all"
+    member_submissions: Mapped[list["Submission"]] = relationship(
+        back_populates="member", foreign_keys="Submission.member_id", passive_deletes="all"
     )
-    trainer_submissions: Mapped[list["Submission"]] = relationship(
-        back_populates="trainer", foreign_keys="Submission.trainer_id", passive_deletes="all"
+    coach_submissions: Mapped[list["Submission"]] = relationship(
+        back_populates="coach", foreign_keys="Submission.coach_id", passive_deletes="all"
     )
 
-    trainer_profile: Mapped["TrainerProfile | None"] = relationship(
+    coach_profile: Mapped["CoachProfile | None"] = relationship(
         back_populates="user",
         uselist=False,
         cascade="all, delete-orphan",
         passive_deletes=True,
     )
-    client_profile: Mapped["ClientProfile | None"] = relationship(
+    member_profile: Mapped["MemberProfile | None"] = relationship(
         back_populates="user",
         uselist=False,
         cascade="all, delete-orphan",
@@ -63,6 +63,11 @@ class User(Base, TimestampMixin):
     )
 
     @property
-    def is_approved_trainer(self) -> bool:
-        """Needs `trainer_profile` eagerly loaded."""
-        return self.trainer_profile is not None and self.trainer_profile.is_approved
+    def is_approved_coach(self) -> bool:
+        """Needs `coach_profile` eagerly loaded."""
+        return self.coach_profile is not None and self.coach_profile.is_approved
+
+    @property
+    def is_verified_coach(self) -> bool:
+        """Needs `coach_profile` eagerly loaded."""
+        return self.coach_profile is not None and self.coach_profile.is_verified

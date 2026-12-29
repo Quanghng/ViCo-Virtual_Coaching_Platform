@@ -7,12 +7,12 @@ const mocks = vi.hoisted(() => ({ user: vi.fn() }));
 vi.mock("@/lib/hooks/useCurrentUser", () => ({ useCurrentUser: mocks.user }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/submissions/abc" }));
 
-const signedIn = (role: string) => ({ data: { id: "u", role, email: "cleo@example.com", full_name: "Cleo Client" }, isError: false, isPending: false });
+const signedIn = (role: string) => ({ data: { id: "u", role, email: "cleo@example.com", full_name: "Cleo Member" }, isError: false, isPending: false });
 const names = () => screen.getAllByRole("link").map((link) => link.getAttribute("aria-label") ?? link.textContent);
 
 beforeEach(() => mocks.user.mockReset());
 
-it.each(["CLIENT", "TRAINER"])("shows a %s only their own links", (role) => {
+it.each(["MEMBER", "COACH"])("shows a %s only their own links", (role) => {
   mocks.user.mockReturnValue(signedIn(role));
   render(<SiteNav />);
   expect(names()).toEqual(["ViCo", "Submissions", "Account"]);

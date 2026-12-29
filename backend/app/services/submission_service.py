@@ -8,7 +8,7 @@ from app.models.conversation import Conversation
 from app.models.media_asset import MediaAsset
 from app.models.submission import Submission, SubmissionStatus
 from app.models.user import User, UserRole
-from app.services.trainer_service import SELECTABLE
+from app.services.coach_service import SELECTABLE
 
 
 class SubmissionNotFound(Exception):
@@ -19,22 +19,22 @@ class SubmissionConflict(Exception):
     pass
 
 
-class InvalidTrainer(Exception):
+class InvalidCoach(Exception):
     pass
 
 
 def visible_submissions(user: User) -> Select[tuple[Submission]]:
     statement = select(Submission).options(
         selectinload(Submission.media_asset),
-        selectinload(Submission.client),
-        selectinload(Submission.trainer),
+        selectinload(Submission.member),
+        selectinload(Submission.coach).selectinload(User.coach_profile),
     )
     if user.role == UserRole.ADMIN:
         return statement
-    if user.role == UserRole.CLIENT:
-        return statement.where(Submission.client_id == user.id)
-    if user.role == UserRole.TRAINER:
-        return statement.where(Submission.trainer_id == user.id)
+    if user.role == UserRole.MEMBER:
+        return statement.where(Submission.member_id == user.id)
+    if user.role == UserRole.COACH:
+        return statement.where(Submission.coach_id == user.id)
     return statement.where(false())
 
 
@@ -69,21 +69,22 @@ async def list_submissions(
 
 
 async def create_submission(
-    db: AsyncSession, *, client: User, trainer_id: uuid.UUID, title: str
+    db: AsyncSession, *, member: User, coach_id: uuid.UUID, title: str
 ) -> Submission:
-    trainer = await db.scalar(
+    coach = await db.scalar(
         select(User)
-        .join(User.trainer_profile)
-        .where(User.id == trainer_id, *SELECTABLE)
+        .join(User.coach_profile)
+        .options(selectinload(User.coach_profile))
+        .where(User.id == coach_id, *SELECTABLE)
     )
-    if trainer is None or client.id == trainer_id:
-        raise InvalidTrainer
-    conversation = Conversation(client_id=client.id, trainer_id=trainer_id)
+    if coach is None or member.id == coach_id:
+        raise InvalidCoach
+    conversation = Conversation(member_id=member.id, coach_id=coach_id)
     db.add(conversation)
     await db.flush()
     submission = Submission(
-        client=client,
-        trainer=trainer,
+        member=member,
+        coach=coach,
         conversation_id=conversation.id,
         title=title,
         status=SubmissionStatus.DRAFT,
@@ -97,7 +98,7 @@ async def create_submission(
 async def reserve_upload(
     db: AsyncSession, submission_id: uuid.UUID, owner_id: uuid.UUID
 ) -> None:
-    owned = (Submission.id == submission_id, Submission.client_id == owner_id)
+    owned = (Submission.id == submission_id, Submission.member_id == owner_id)
     if await db.scalar(select(Submission.id).where(*owned)) is None:
         raise SubmissionNotFound
     reserved = await db.scalar(

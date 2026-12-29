@@ -6,10 +6,10 @@ import { useQueryClient } from "@tanstack/react-query";
 
 import { Button } from "@/components/Button";
 import { Message } from "@/components/Message";
-import { TrainerProfileForm } from "@/app/profile/_components/TrainerProfileForm";
+import { CoachProfileForm } from "@/app/profile/_components/CoachProfileForm";
 import type { UserRole } from "@/lib/api/types";
 import { authErrorMessage, useLogout, useRegister } from "@/lib/hooks/useAuth";
-import { currentUserQueryKey, useCurrentUser } from "@/lib/hooks/useCurrentUser";
+import { currentUserQueryKey, roleLabels, useCurrentUser } from "@/lib/hooks/useCurrentUser";
 import { useLogin } from "@/lib/hooks/useLogin";
 
 const field = "w-full field";
@@ -18,7 +18,7 @@ export default function ProfilePage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
-  const [role, setRole] = useState<Exclude<UserRole, "ADMIN">>("CLIENT");
+  const [role, setRole] = useState<Exclude<UserRole, "ADMIN">>("MEMBER");
   const [mode, setMode] = useState<"signin" | "signup">("signin");
 
   const login = useLogin();
@@ -55,10 +55,10 @@ export default function ProfilePage() {
           <section aria-label="Current user" className="space-y-2 card">
             <p>{user.full_name ?? user.email}</p>
             <p className="text-sm text-muted">{user.email}</p>
-            <p>Role: <strong>{user.role}</strong></p>
+            <p>Role: <strong>{roleLabels[user.role]}</strong></p>
             <Button onClick={logout}>Sign out</Button>
           </section>
-          {user.role === "TRAINER" && <TrainerProfileForm key={user.id} userId={user.id} />}
+          {user.role === "COACH" && <CoachProfileForm key={user.id} userId={user.id} />}
         </>
       ) : (
         <>
@@ -75,8 +75,8 @@ export default function ProfilePage() {
               <>
                 <input aria-label="Full name" className={field} value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Full name" maxLength={255} required />
                 <select aria-label="Role" className={field} value={role} onChange={(e) => setRole(e.target.value as typeof role)}>
-                  <option value="CLIENT">Client</option>
-                  <option value="TRAINER">Trainer</option>
+                  <option value="MEMBER">I want feedback</option>
+                  <option value="COACH">I give feedback</option>
                 </select>
               </>
             )}

@@ -34,9 +34,9 @@ async def get_playable_asset(
     if asset is None or not user.is_active:
         raise MediaNotFound
     allowed = user.id == asset.owner_id or user.role == UserRole.ADMIN
-    if not allowed and user.role == UserRole.TRAINER and asset.submission_id:
+    if not allowed and user.role == UserRole.COACH and asset.submission_id:
         submission = await db.get(Submission, asset.submission_id)
-        allowed = submission is not None and submission.trainer_id == user.id
+        allowed = submission is not None and submission.coach_id == user.id
     if not allowed:
         raise MediaNotFound
     prefix = f"derived/{asset.owner_id}/{asset.id}"

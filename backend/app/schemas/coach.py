@@ -6,8 +6,8 @@ from pydantic import BaseModel, ConfigDict, StringConstraints
 from app.schemas.auth import FullName
 
 
-class TrainerRead(BaseModel):
-    """What clients see when picking a trainer. Never add contact details here."""
+class CoachRead(BaseModel):
+    """What members see when picking a coach. Never add contact details here."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -15,13 +15,14 @@ class TrainerRead(BaseModel):
     full_name: str | None
     specialization: str | None
     bio: str | None
+    is_verified: bool
 
 
-class TrainerProfileRead(TrainerRead):
+class CoachProfileRead(CoachRead):
     is_approved: bool
 
 
-class TrainerProfileUpdate(BaseModel):
+class CoachProfileUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     full_name: FullName

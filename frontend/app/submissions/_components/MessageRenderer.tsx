@@ -1,7 +1,7 @@
 import type { Message } from "@/lib/api/types";
 
 /** Exhaustive on `type`: a new backend message type fails the type check here. */
-export function MessageRenderer({ message, userId }: { message: Message; userId: string }) {
+export function MessageRenderer({ message, userId, coachName }: { message: Message; userId: string; coachName: string | null }) {
   const time = <time dateTime={message.created_at} className="ml-2 text-xs text-muted">{new Date(message.created_at).toLocaleString()}</time>;
   switch (message.type) {
     case "TEXT":
@@ -15,6 +15,6 @@ export function MessageRenderer({ message, userId }: { message: Message; userId:
     case "MEDIA_SUBMISSION":
       return <li className="text-center text-sm text-muted">Video clip is ready for review.{time}</li>;
     case "REVIEW":
-      return <li className="text-center text-sm text-muted">The trainer submitted a review.{time}</li>;
+      return <li className="text-center text-sm text-muted">Feedback from {coachName ?? "the coach"}.{time}</li>;
   }
 }

@@ -4,13 +4,14 @@ import type { FormEvent } from "react";
 
 import { Button } from "@/components/Button";
 import { Message } from "@/components/Message";
-import { trainerErrorMessage, useTrainerProfile, useUpdateTrainerProfile } from "@/lib/hooks/useTrainers";
+import { VerifiedBadge } from "@/components/VerifiedBadge";
+import { coachErrorMessage, useCoachProfile, useUpdateCoachProfile } from "@/lib/hooks/useCoaches";
 
 const field = "w-full field";
 
-export function TrainerProfileForm({ userId }: { userId: string }) {
-  const profile = useTrainerProfile(userId);
-  const update = useUpdateTrainerProfile(userId);
+export function CoachProfileForm({ userId }: { userId: string }) {
+  const profile = useCoachProfile(userId);
+  const update = useUpdateCoachProfile(userId);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -23,17 +24,20 @@ export function TrainerProfileForm({ userId }: { userId: string }) {
     });
   }
 
-  if (profile.isPending) return <p role="status">Loading trainer profile...</p>;
-  if (!profile.data) return <Message tone="error">{trainerErrorMessage(profile.error)}</Message>;
+  if (profile.isPending) return <p role="status">Loading coach profile...</p>;
+  if (!profile.data) return <Message tone="error">{coachErrorMessage(profile.error)}</Message>;
 
   return (
-    <section aria-labelledby="trainer-profile" className="space-y-3 card">
-      <h2 id="trainer-profile">Trainer profile</h2>
+    <section aria-labelledby="coach-profile" className="space-y-3 card">
+      <h2 id="coach-profile">Coach profile</h2>
       <p className="text-sm text-muted">
         {profile.data.is_approved
-          ? "You are approved. Clients see this profile when they choose a trainer."
-          : "Waiting for approval. Clients can choose you once an administrator approves your account."}
+          ? "You are approved. Members see this profile when they choose a coach."
+          : "Waiting for approval. Members can choose you once an administrator approves your account."}
       </p>
+      {profile.data.is_verified
+        ? <VerifiedBadge />
+        : <p className="text-sm text-muted">Not verified. An administrator can add a Verified badge to approved coaches.</p>}
       <form onSubmit={handleSubmit} className="space-y-3">
         <label className="block space-y-1 text-sm">
           <span>Name</span>
@@ -51,7 +55,7 @@ export function TrainerProfileForm({ userId }: { userId: string }) {
           {update.isPending ? "Saving..." : "Save profile"}
         </Button>
         {update.isSuccess && <p role="status" className="text-sm">Profile saved.</p>}
-        {update.isError && <Message tone="error">{trainerErrorMessage(update.error)}</Message>}
+        {update.isError && <Message tone="error">{coachErrorMessage(update.error)}</Message>}
       </form>
     </section>
   );

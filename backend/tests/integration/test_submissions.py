@@ -22,6 +22,7 @@ from app.core.security import create_access_token
 from app.db.session import get_db
 from app.models import (
     Base,
+    CoachProfile,
     Conversation,
     MediaAsset,
     Message,
@@ -30,7 +31,6 @@ from app.models import (
     ReviewAnnotation,
     Submission,
     SubmissionStatus,
-    TrainerProfile,
     User,
     UserRole,
 )
@@ -91,18 +91,18 @@ async def submission_api(database_url, fake_redis):
                     is_active=name != "inactive",
                 )
                 for name, role in (
-                    ("client", UserRole.CLIENT),
-                    ("other_client", UserRole.CLIENT),
-                    ("trainer", UserRole.TRAINER),
-                    ("other_trainer", UserRole.TRAINER),
-                    ("inactive", UserRole.TRAINER),
-                    ("unapproved", UserRole.TRAINER),
+                    ("member", UserRole.MEMBER),
+                    ("other_member", UserRole.MEMBER),
+                    ("coach", UserRole.COACH),
+                    ("other_coach", UserRole.COACH),
+                    ("inactive", UserRole.COACH),
+                    ("unapproved", UserRole.COACH),
                     ("admin", UserRole.ADMIN),
                 )
             }
             db.add_all(users.values())
-            for name in ("trainer", "other_trainer", "inactive"):
-                users[name].trainer_profile = TrainerProfile(is_approved=True)
+            for name in ("coach", "other_coach", "inactive"):
+                users[name].coach_profile = CoachProfile(is_approved=True)
 
         async def override_db():
             async with sessions() as db:
@@ -138,8 +138,8 @@ def authorization(user):
 async def create_draft(client, users):
     response = await client.post(
         "/api/v1/submissions",
-        headers=authorization(users["client"]),
-        json={"trainer_id": str(users["trainer"].id), "title": "  Technique review  "},
+        headers=authorization(users["member"]),
+        json={"coach_id": str(users["coach"].id), "title": "  Technique review  "},
     )
     assert response.status_code == 201, response.text
     return response.json()
@@ -157,46 +157,46 @@ async def test_create_and_read_authorization(submission_api):
     draft = await create_draft(client, users)
     assert draft["status"] == "DRAFT"
     assert draft["title"] == "Technique review"
-    assert draft["client_id"] == str(users["client"].id)
+    assert draft["member_id"] == str(users["member"].id)
     assert draft["media_asset"] is None
-    assert draft["client_name"] == "Name of client"
-    assert draft["trainer_name"] == "Name of trainer"
+    assert draft["member_name"] == "Name of member"
+    assert draft["coach_name"] == "Name of coach"
     async with sessions() as db:
         conversation = await db.get(Conversation, uuid.UUID(draft["conversation_id"]))
-        assert conversation.client_id == users["client"].id
-        assert conversation.trainer_id == users["trainer"].id
-    for name in ("client", "trainer", "admin", "other_client", "other_trainer"):
-        allowed = name in ("client", "trainer", "admin")
+        assert conversation.member_id == users["member"].id
+        assert conversation.coach_id == users["coach"].id
+    for name in ("member", "coach", "admin", "other_member", "other_coach"):
+        allowed = name in ("member", "coach", "admin")
         response = await client.get(
             f"/api/v1/submissions/{draft['id']}", headers=authorization(users[name])
         )
         assert response.status_code == (200 if allowed else 404)
         if allowed:
-            assert response.json()["client_name"] == "Name of client"
-            assert response.json()["trainer_name"] == "Name of trainer"
+            assert response.json()["member_name"] == "Name of member"
+            assert response.json()["coach_name"] == "Name of coach"
         response = await client.get(
             "/api/v1/submissions", headers=authorization(users[name])
         )
         assert response.status_code == 200
         assert len(response.json()) == (1 if allowed else 0)
     assert (await client.get("/api/v1/submissions")).status_code == 401
-    for name in ("trainer", "admin", "inactive"):
+    for name in ("coach", "admin", "inactive"):
         response = await client.post(
             "/api/v1/submissions",
             headers=authorization(users[name]),
-            json={"trainer_id": str(users["trainer"].id), "title": "Review"},
+            json={"coach_id": str(users["coach"].id), "title": "Review"},
         )
         assert response.status_code == 403
 
 
-@pytest.mark.parametrize("trainer", ["inactive", "unapproved", "client", "admin", "missing"])
-async def test_invalid_trainer_does_not_create_submission(submission_api, trainer):
+@pytest.mark.parametrize("coach", ["inactive", "unapproved", "member", "admin", "missing"])
+async def test_invalid_coach_does_not_create_submission(submission_api, coach):
     client, sessions, users, _ = submission_api
-    trainer_id = uuid.uuid4() if trainer == "missing" else users[trainer].id
+    coach_id = uuid.uuid4() if coach == "missing" else users[coach].id
     response = await client.post(
         "/api/v1/submissions",
-        headers=authorization(users["client"]),
-        json={"trainer_id": str(trainer_id), "title": "Review"},
+        headers=authorization(users["member"]),
+        json={"coach_id": str(coach_id), "title": "Review"},
     )
     assert response.status_code == 422
     async with sessions() as db:
@@ -204,14 +204,14 @@ async def test_invalid_trainer_does_not_create_submission(submission_api, traine
 
 
 @pytest.mark.parametrize(
-    "fields", [{"title": " "}, {"status": "READY"}, {"client_id": str(uuid.uuid4())}]
+    "fields", [{"title": " "}, {"status": "READY"}, {"member_id": str(uuid.uuid4())}]
 )
-async def test_clients_cannot_inject_submission_state(submission_api, fields):
+async def test_members_cannot_inject_submission_state(submission_api, fields):
     client, _, users, _ = submission_api
     response = await client.post(
         "/api/v1/submissions",
-        headers=authorization(users["client"]),
-        json={"trainer_id": str(users["trainer"].id), "title": "Review", **fields},
+        headers=authorization(users["member"]),
+        json={"coach_id": str(users["coach"].id), "title": "Review", **fields},
     )
     assert response.status_code == 422
 
@@ -219,7 +219,7 @@ async def test_clients_cannot_inject_submission_state(submission_api, fields):
 async def test_upload_authorization_and_concurrent_reservation(submission_api):
     client, sessions, users, storage = submission_api
     draft = await create_draft(client, users)
-    for name, status_code in (("other_client", 404), ("admin", 404), ("trainer", 403)):
+    for name, status_code in (("other_member", 404), ("admin", 404), ("coach", 403)):
         response = await client.post(
             "/api/v1/media/request-upload",
             headers=authorization(users[name]),
@@ -231,7 +231,7 @@ async def test_upload_authorization_and_concurrent_reservation(submission_api):
         *(
             client.post(
                 "/api/v1/media/request-upload",
-                headers=authorization(users["client"]),
+                headers=authorization(users["member"]),
                 json=upload_payload(draft["id"]),
             )
             for _ in range(2)
@@ -251,7 +251,7 @@ async def test_storage_quota(submission_api, monkeypatch):
     async def upload():
         return await client.post(
             "/api/v1/media/request-upload",
-            headers=authorization(users["client"]),
+            headers=authorization(users["member"]),
             json=upload_payload(),
         )
 
@@ -270,7 +270,7 @@ async def test_storage_quota(submission_api, monkeypatch):
     assert (await upload()).status_code == 413
     other = await client.post(
         "/api/v1/media/request-upload",
-        headers=authorization(users["other_client"]),
+        headers=authorization(users["other_member"]),
         json=upload_payload(),
     )
     assert other.status_code == 201
@@ -282,7 +282,7 @@ async def test_signing_failure_rolls_back_reservation(submission_api):
     storage.create_presigned_put.side_effect = RuntimeError("Signing unavailable")
     response = await client.post(
         "/api/v1/media/request-upload",
-        headers=authorization(users["client"]),
+        headers=authorization(users["member"]),
         json=upload_payload(draft["id"]),
     )
     assert response.status_code == 500
@@ -301,7 +301,7 @@ async def test_media_lifecycle_and_replays(submission_api, outcome):
     draft = await create_draft(client, users)
     response = await client.post(
         "/api/v1/media/request-upload",
-        headers=authorization(users["client"]),
+        headers=authorization(users["member"]),
         json=upload_payload(draft["id"]),
     )
     assert response.status_code == 201
@@ -381,7 +381,7 @@ async def test_media_lifecycle_and_replays(submission_api, outcome):
             is None
         )
     response = await client.get(
-        f"/api/v1/submissions/{draft['id']}", headers=authorization(users["trainer"])
+        f"/api/v1/submissions/{draft['id']}", headers=authorization(users["coach"])
     )
     expected = (
         "FAILED"
@@ -395,13 +395,13 @@ async def test_media_lifecycle_and_replays(submission_api, outcome):
     response = await client.get(
         "/api/v1/submissions",
         params={"status": expected, "limit": 1},
-        headers=authorization(users["trainer"]),
+        headers=authorization(users["coach"]),
     )
     assert len(response.json()) == 1
     response = await client.get(
         "/api/v1/submissions",
         params={"offset": 1},
-        headers=authorization(users["trainer"]),
+        headers=authorization(users["coach"]),
     )
     assert response.json() == []
 
@@ -410,7 +410,7 @@ async def test_standalone_upload_remains_supported(submission_api):
     client, sessions, users, _ = submission_api
     response = await client.post(
         "/api/v1/media/request-upload",
-        headers=authorization(users["client"]),
+        headers=authorization(users["member"]),
         json=upload_payload(),
     )
     assert response.status_code == 201
@@ -426,7 +426,7 @@ async def test_media_and_submission_roll_back_together(submission_api):
     draft = await create_draft(client, users)
     response = await client.post(
         "/api/v1/media/request-upload",
-        headers=authorization(users["client"]),
+        headers=authorization(users["member"]),
         json=upload_payload(draft["id"]),
     )
     assert response.status_code == 201
@@ -450,7 +450,7 @@ async def test_failure_before_uploaded_event_updates_submission(submission_api):
     draft = await create_draft(client, users)
     response = await client.post(
         "/api/v1/media/request-upload",
-        headers=authorization(users["client"]),
+        headers=authorization(users["member"]),
         json=upload_payload(draft["id"]),
     )
     assert response.status_code == 201
@@ -467,12 +467,12 @@ async def test_failure_before_uploaded_event_updates_submission(submission_api):
         ).status == SubmissionStatus.FAILED
 
 
-async def test_trainer_creates_review_and_participants_can_read_it(submission_api):
+async def test_coach_creates_review_and_participants_can_read_it(submission_api):
     client, sessions, users, _ = submission_api
     draft = await create_draft(client, users)
     response = await client.post(
         "/api/v1/media/request-upload",
-        headers=authorization(users["client"]),
+        headers=authorization(users["member"]),
         json=upload_payload(draft["id"]),
     )
     assert response.status_code == 201
@@ -497,12 +497,12 @@ async def test_trainer_creates_review_and_participants_can_read_it(submission_ap
         ],
     }
     response = await client.post(
-        "/api/v1/reviews", headers=authorization(users["trainer"]), json=payload
+        "/api/v1/reviews", headers=authorization(users["coach"]), json=payload
     )
     assert response.status_code == 201, response.text
     review = response.json()
     assert review["submission_id"] == draft["id"]
-    assert review["trainer_id"] == str(users["trainer"].id)
+    assert review["coach_id"] == str(users["coach"].id)
     assert [item["timestamp_seconds"] for item in review["annotations"]] == [2.5, 8]
 
     async with sessions() as db:
@@ -515,26 +515,26 @@ async def test_trainer_creates_review_and_participants_can_read_it(submission_ap
             select(func.count()).select_from(ReviewAnnotation)
         ) == 2
 
-    for name in ("client", "trainer", "admin"):
+    for name in ("member", "coach", "admin"):
         response = await client.get(
             f"/api/v1/reviews/{draft['id']}", headers=authorization(users[name])
         )
         assert response.status_code == 200
         assert response.json()["feedback"] == payload["feedback"]
 
-    for name in ("other_client", "other_trainer"):
+    for name in ("other_member", "other_coach"):
         response = await client.get(
             f"/api/v1/reviews/{draft['id']}", headers=authorization(users[name])
         )
         assert response.status_code == 404
 
     response = await client.post(
-        "/api/v1/reviews", headers=authorization(users["trainer"]), json=payload
+        "/api/v1/reviews", headers=authorization(users["coach"]), json=payload
     )
     assert response.status_code == 409
 
 
-async def test_only_assigned_trainer_can_create_review(submission_api):
+async def test_only_assigned_coach_can_create_review(submission_api):
     client, sessions, users, _ = submission_api
     draft = await create_draft(client, users)
     async with sessions.begin() as db:
@@ -547,20 +547,20 @@ async def test_only_assigned_trainer_can_create_review(submission_api):
         "annotations": [],
     }
     response = await client.post(
-        "/api/v1/reviews", headers=authorization(users["other_trainer"]), json=payload
+        "/api/v1/reviews", headers=authorization(users["other_coach"]), json=payload
     )
     assert response.status_code == 404
     response = await client.post(
-        "/api/v1/reviews", headers=authorization(users["client"]), json=payload
+        "/api/v1/reviews", headers=authorization(users["member"]), json=payload
     )
     assert response.status_code == 403
 
 
-async def test_assigned_trainer_edits_review(submission_api):
+async def test_assigned_coach_edits_review(submission_api):
     client, sessions, users, _ = submission_api
     draft = await create_draft(client, users)
     path = f"/api/v1/reviews/{draft['id']}"
-    trainer = authorization(users["trainer"])
+    coach = authorization(users["coach"])
     edit = {
         "feedback": "Edited",
         "annotations": [
@@ -572,11 +572,11 @@ async def test_assigned_trainer_edits_review(submission_api):
         submission = await db.get(Submission, uuid.UUID(draft["id"]))
         submission.status = SubmissionStatus.READY
     # Nothing to edit before the review exists.
-    assert (await client.put(path, headers=trainer, json=edit)).status_code == 404
+    assert (await client.put(path, headers=coach, json=edit)).status_code == 404
 
     response = await client.post(
         "/api/v1/reviews",
-        headers=trainer,
+        headers=coach,
         json={
             "submission_id": draft["id"],
             "feedback": "Original",
@@ -586,20 +586,20 @@ async def test_assigned_trainer_edits_review(submission_api):
     assert response.status_code == 201
 
     for name, status_code in (
-        ("other_trainer", 404), ("client", 403), ("admin", 403), ("inactive", 403)
+        ("other_coach", 404), ("member", 403), ("admin", 403), ("inactive", 403)
     ):
         response = await client.put(path, headers=authorization(users[name]), json=edit)
         assert response.status_code == status_code, name
     # A forgotten list must not wipe the annotations.
-    response = await client.put(path, headers=trainer, json={"feedback": "Edited"})
+    response = await client.put(path, headers=coach, json={"feedback": "Edited"})
     assert response.status_code == 422
-    review = (await client.get(path, headers=trainer)).json()
+    review = (await client.get(path, headers=coach)).json()
     assert (review["feedback"], len(review["annotations"])) == ("Original", 1)
 
-    response = await client.put(path, headers=trainer, json=edit)
+    response = await client.put(path, headers=coach, json=edit)
     assert response.status_code == 200, response.text
     assert response.json()["id"] == review["id"]
-    seen = (await client.get(path, headers=authorization(users["client"]))).json()
+    seen = (await client.get(path, headers=authorization(users["member"]))).json()
     assert seen == response.json()
     assert seen["feedback"] == "Edited"
     assert [(a["timestamp_seconds"], a["content"]) for a in seen["annotations"]] == [
@@ -607,15 +607,15 @@ async def test_assigned_trainer_edits_review(submission_api):
     ]
     messages = (
         await client.get(
-            f"/api/v1/conversations/{draft['conversation_id']}/messages", headers=trainer
+            f"/api/v1/conversations/{draft['conversation_id']}/messages", headers=coach
         )
     ).json()
     assert messages[-1]["type"] == "SYSTEM"
-    assert messages[-1]["content"] == "The trainer updated the review."
+    assert messages[-1]["content"] == "The review was updated."
 
     # Simultaneous saves: one wins whole, their annotations never merge.
     responses = await asyncio.gather(
-        *(client.put(path, headers=trainer, json=edit) for _ in range(5))
+        *(client.put(path, headers=coach, json=edit) for _ in range(5))
     )
     assert [r.status_code for r in responses] == [200] * 5
     async with sessions() as db:
@@ -630,12 +630,12 @@ async def test_private_playback_authorization(submission_api, linked):
     draft = await create_draft(client, users) if linked else None
     response = await client.post(
         "/api/v1/media/request-upload",
-        headers=authorization(users["client"]),
+        headers=authorization(users["member"]),
         json=upload_payload(draft["id"] if draft else None),
     )
     assert response.status_code == 201
     asset_id = uuid.UUID(response.json()["asset_id"])
-    prefix = f"derived/{users['client'].id}/{asset_id}"
+    prefix = f"derived/{users['member'].id}/{asset_id}"
     async with sessions.begin() as db:
         await media_service.mark_uploaded(
             db, storage_key=response.json()["storage_key"], size_bytes=1024
@@ -648,9 +648,9 @@ async def test_private_playback_authorization(submission_api, linked):
             duration_seconds=20,
         )
     storage.create_presigned_get.return_value = "https://storage.example/signed"
-    for name in ("client", "trainer", "admin", "other_client", "other_trainer", "inactive"):
+    for name in ("member", "coach", "admin", "other_member", "other_coach", "inactive"):
         storage.reset_mock()
-        allowed = name in ("client", "admin") or (name == "trainer" and linked)
+        allowed = name in ("member", "admin") or (name == "coach" and linked)
         response = await client.get(
             f"/api/v1/media/{asset_id}/play", headers=authorization(users[name])
         )
@@ -667,15 +667,15 @@ async def test_private_playback_authorization(submission_api, linked):
         assert response.status_code == 307
         assert response.headers["location"] == "https://storage.example/signed"
         assert response.content == b""
-        if name == "trainer":
+        if name == "coach":
             async with sessions.begin() as db:
                 submission = await db.get(Submission, uuid.UUID(draft["id"]))
-                submission.trainer_id = users["other_trainer"].id
+                submission.coach_id = users["other_coach"].id
             response = await client.get(segment_url, follow_redirects=False)
             assert response.status_code == 404
             async with sessions.begin() as db:
                 submission = await db.get(Submission, uuid.UUID(draft["id"]))
-                submission.trainer_id = users["trainer"].id
+                submission.coach_id = users["coach"].id
 
 
 async def test_conversation_messages_authorization_and_system_entries(submission_api):
@@ -683,7 +683,7 @@ async def test_conversation_messages_authorization_and_system_entries(submission
     draft = await create_draft(client, users)
     path = f"/api/v1/conversations/{draft['conversation_id']}/messages"
 
-    for name in ("client", "trainer"):
+    for name in ("member", "coach"):
         response = await client.post(
             path, headers=authorization(users[name]), json={"content": f" hi {name} "}
         )
@@ -692,7 +692,7 @@ async def test_conversation_messages_authorization_and_system_entries(submission
         assert response.json()["content"] == f"hi {name}"
         assert response.json()["sender_id"] == str(users[name].id)
 
-    for name in ("other_client", "other_trainer"):
+    for name in ("other_member", "other_coach"):
         headers = authorization(users[name])
         assert (await client.get(path, headers=headers)).status_code == 404
         assert (
@@ -700,13 +700,13 @@ async def test_conversation_messages_authorization_and_system_entries(submission
         ).status_code == 404
 
     assert (
-        await client.post(path, headers=authorization(users["client"]), json={"content": " "})
+        await client.post(path, headers=authorization(users["member"]), json={"content": " "})
     ).status_code == 422
 
     # READY media and the review each leave a server-written entry.
     response = await client.post(
         "/api/v1/media/request-upload",
-        headers=authorization(users["client"]),
+        headers=authorization(users["member"]),
         json=upload_payload(draft["id"]),
     )
     asset_id = uuid.UUID(response.json()["asset_id"])
@@ -724,7 +724,7 @@ async def test_conversation_messages_authorization_and_system_entries(submission
         assert await message_service.announce_media(db, asset) is not None
     response = await client.post(
         "/api/v1/reviews",
-        headers=authorization(users["trainer"]),
+        headers=authorization(users["coach"]),
         json={"submission_id": draft["id"], "feedback": "Good", "annotations": []},
     )
     assert response.status_code == 201
@@ -735,7 +735,7 @@ async def test_conversation_messages_authorization_and_system_entries(submission
     assert [m["type"] for m in messages] == ["TEXT", "TEXT", "MEDIA_SUBMISSION", "REVIEW"]
     assert messages[2]["media_asset_id"] == str(asset_id)
     assert messages[3]["review_id"] is not None
-    assert messages[3]["sender_id"] == str(users["trainer"].id)
+    assert messages[3]["sender_id"] == str(users["coach"].id)
 
 
 async def test_sweeper_fails_stuck_media_and_loses_to_late_events(submission_api):
@@ -746,7 +746,7 @@ async def test_sweeper_fails_stuck_media_and_loses_to_late_events(submission_api
         ticket = (
             await client.post(
                 "/api/v1/media/request-upload",
-                headers=authorization(users["client"]),
+                headers=authorization(users["member"]),
                 json=upload_payload(draft["id"]),
             )
         ).json()
@@ -838,10 +838,10 @@ async def test_sweeper_fails_stuck_media_and_loses_to_late_events(submission_api
         assert await media_service.mark_transcoding(db, asset_id=uploaded) is None
 
 
-async def test_trainer_list_shows_only_active_approved_trainers(submission_api):
+async def test_coach_list_shows_only_active_approved_coaches(submission_api):
     client, _, users, _ = submission_api
     response = await client.get(
-        "/api/v1/trainers", headers=authorization(users["client"])
+        "/api/v1/coaches", headers=authorization(users["member"])
     )
     assert response.status_code == 200
     assert response.json() == [
@@ -850,24 +850,25 @@ async def test_trainer_list_shows_only_active_approved_trainers(submission_api):
             "full_name": f"Name of {name}",
             "specialization": None,
             "bio": None,
+            "is_verified": False,
         }
-        for name in ("other_trainer", "trainer")
+        for name in ("coach", "other_coach")
     ]
     assert "@example.com" not in response.text
 
 
-async def test_only_admin_approval_makes_a_trainer_selectable(submission_api):
+async def test_only_admin_approval_makes_a_coach_selectable(submission_api):
     client, _, users, _ = submission_api
-    trainer_id = str(users["unapproved"].id)
-    url = f"/api/v1/trainers/{trainer_id}/approve"
+    coach_id = str(users["unapproved"].id)
+    url = f"/api/v1/coaches/{coach_id}/approve"
 
     async def listed():
         response = await client.get(
-            "/api/v1/trainers", headers=authorization(users["client"])
+            "/api/v1/coaches", headers=authorization(users["member"])
         )
-        return trainer_id in [t["id"] for t in response.json()]
+        return coach_id in [t["id"] for t in response.json()]
 
-    for name in ("client", "trainer", "unapproved"):
+    for name in ("member", "coach", "unapproved"):
         response = await client.post(url, headers=authorization(users[name]))
         assert response.status_code == 403
     assert not await listed()
@@ -878,30 +879,94 @@ async def test_only_admin_approval_makes_a_trainer_selectable(submission_api):
     assert await listed()
     response = await client.post(
         "/api/v1/submissions",
-        headers=authorization(users["client"]),
-        json={"trainer_id": trainer_id, "title": "Review"},
+        headers=authorization(users["member"]),
+        json={"coach_id": coach_id, "title": "Review"},
     )
     assert response.status_code == 201
 
     board = (await client.get("/api/v1/users", headers=admin)).json()
-    approved = {u["email"] for u in board if u["is_approved_trainer"]}
+    approved = {u["email"] for u in board if u["is_approved_coach"]}
     assert approved == {
         f"{name}@example.com"
-        for name in ("trainer", "other_trainer", "inactive", "unapproved")
+        for name in ("coach", "other_coach", "inactive", "unapproved")
     }
-    for target in (users["client"].id, uuid.uuid4()):
-        response = await client.post(f"/api/v1/trainers/{target}/approve", headers=admin)
+    for target in (users["member"].id, uuid.uuid4()):
+        response = await client.post(f"/api/v1/coaches/{target}/approve", headers=admin)
         assert response.status_code == 404
 
 
-async def test_trainer_edits_own_profile_without_changing_approval(submission_api):
+async def test_only_admin_verifies_approved_coaches(submission_api):
+    client, _, users, _ = submission_api
+    admin, member = authorization(users["admin"]), authorization(users["member"])
+    draft = await create_draft(client, users)
+    assert draft["coach_is_verified"] is False
+
+    def url(target):
+        return f"/api/v1/coaches/{target}/verify"
+
+    async def listed():
+        response = await client.get("/api/v1/coaches", headers=member)
+        return [(c["full_name"], c["is_verified"]) for c in response.json()]
+
+    other = url(users["other_coach"].id)
+    for method in ("POST", "DELETE"):
+        for name in ("member", "coach", "other_coach"):
+            headers = authorization(users[name])
+            assert (await client.request(method, other, headers=headers)).status_code == 403
+        for target in (users["member"].id, uuid.uuid4()):
+            response = await client.request(method, url(target), headers=admin)
+            assert response.status_code == 404
+
+    # No profile row at first, then one that is still unapproved.
+    unapproved = authorization(users["unapproved"])
+    assert (await client.post(url(users["unapproved"].id), headers=admin)).status_code == 409
+    profile = {"full_name": "Una", "specialization": None, "bio": None}
+    await client.put("/api/v1/coaches/me", headers=unapproved, json=profile)
+    assert (await client.post(url(users["unapproved"].id), headers=admin)).status_code == 409
+    me = await client.get("/api/v1/coaches/me", headers=unapproved)
+    assert me.json()["is_verified"] is False
+    assert await listed() == [("Name of coach", False), ("Name of other_coach", False)]
+
+    for _ in range(2):  # verifying twice is a no-op
+        assert (await client.post(other, headers=admin)).status_code == 204
+    assert await listed() == [("Name of other_coach", True), ("Name of coach", False)]
+    board = (await client.get("/api/v1/users", headers=admin)).json()
+    assert [u["email"] for u in board if u["is_verified_coach"]] == ["other_coach@example.com"]
+
+    # Verified coaches keep the badge when they edit their profile.
+    profile["full_name"] = "Name of other_coach"
+    response = await client.put(
+        "/api/v1/coaches/me", headers=authorization(users["other_coach"]), json=profile
+    )
+    assert response.json()["is_verified"] is True
+
+    # Every participant sees the badge on a submission, new or old.
+    response = await client.post(
+        "/api/v1/submissions",
+        headers=member,
+        json={"coach_id": str(users["other_coach"].id), "title": "Review"},
+    )
+    assert response.json()["coach_is_verified"] is True
+    assert (await client.post(url(users["coach"].id), headers=admin)).status_code == 204
+    for name in ("member", "coach", "admin"):
+        response = await client.get(
+            f"/api/v1/submissions/{draft['id']}", headers=authorization(users[name])
+        )
+        assert response.json()["coach_is_verified"] is True
+
+    for _ in range(2):  # so is removing it twice
+        assert (await client.delete(other, headers=admin)).status_code == 204
+    assert await listed() == [("Name of coach", True), ("Name of other_coach", False)]
+
+
+async def test_coach_edits_own_profile_without_changing_approval(submission_api):
     client, _, users, _ = submission_api
     profile = {"full_name": " Ana Ruiz ", "specialization": "Squats", "bio": "Hi"}
-    for name, approved in (("trainer", True), ("unapproved", False)):
+    for name, approved in (("coach", True), ("unapproved", False)):
         headers = authorization(users[name])
-        before = await client.get("/api/v1/trainers/me", headers=headers)
+        before = await client.get("/api/v1/coaches/me", headers=headers)
         assert before.json()["is_approved"] is approved
-        response = await client.put("/api/v1/trainers/me", headers=headers, json=profile)
+        response = await client.put("/api/v1/coaches/me", headers=headers, json=profile)
         assert response.status_code == 200, response.text
         saved = {
             "id": str(users[name].id),
@@ -909,33 +974,36 @@ async def test_trainer_edits_own_profile_without_changing_approval(submission_ap
             "specialization": "Squats",
             "bio": "Hi",
             "is_approved": approved,
+            "is_verified": False,
         }
         assert response.json() == saved
-        after = await client.get("/api/v1/trainers/me", headers=headers)
+        after = await client.get("/api/v1/coaches/me", headers=headers)
         assert after.json() == saved
 
     headers = authorization(users["unapproved"])
-    for bad in ({"full_name": "  "}, {"is_approved": True}, {"bio": "x" * 2001}):
+    for bad in ({"full_name": "  "}, {"is_approved": True}, {"is_verified": True}, {"bio": "x" * 2001}):
         response = await client.put(
-            "/api/v1/trainers/me", headers=headers, json={**profile, **bad}
+            "/api/v1/coaches/me", headers=headers, json={**profile, **bad}
         )
         assert response.status_code == 422
-    for name in ("client", "admin"):
+    for name in ("member", "admin"):
         response = await client.put(
-            "/api/v1/trainers/me", headers=authorization(users[name]), json=profile
+            "/api/v1/coaches/me", headers=authorization(users[name]), json=profile
         )
         assert response.status_code == 403
 
 
-async def test_migration_approves_trainers_who_already_exist(
+async def test_migration_approves_coaches_who_already_exist(
     submission_api, database_url
 ):
     _, sessions, users, _ = submission_api
-    # "unapproved" has no profile row, like every trainer registered before this migration.
+    # "unapproved" has no profile row, like every coach registered before this migration.
     run_alembic(database_url.database, "downgrade", "b3d7e9f1a2c4")
     run_alembic(database_url.database, "upgrade", "head")
     async with sessions() as db:
-        rows = await db.execute(select(TrainerProfile.user_id, TrainerProfile.is_approved))
+        rows = await db.execute(
+            select(CoachProfile.user_id, CoachProfile.is_approved, CoachProfile.is_verified)
+        )
         assert {tuple(row) for row in rows} == {
-            (user.id, True) for user in users.values() if user.role == UserRole.TRAINER
+            (user.id, True, False) for user in users.values() if user.role == UserRole.COACH
         }

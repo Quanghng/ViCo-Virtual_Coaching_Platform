@@ -63,7 +63,7 @@ def _fill(path):
     return path.replace("{asset_id}", str(uuid.uuid4())).replace("{segment}", "x.ts") \
         .replace("{submission_id}", str(uuid.uuid4())) \
         .replace("{conversation_id}", str(uuid.uuid4())) \
-        .replace("{trainer_id}", str(uuid.uuid4()))
+        .replace("{coach_id}", str(uuid.uuid4()))
 
 
 ROUTES = sorted(set(_routes()) - PUBLIC)
@@ -86,13 +86,15 @@ def test_protected_routes_reject_anonymous_and_garbage_tokens(api, method, path)
 @pytest.mark.parametrize(
     ("method", "path", "denied"),
     [
-        ("GET", "/api/v1/users", (UserRole.CLIENT, UserRole.TRAINER)),
-        ("GET", "/api/v1/users/trainer-area", (UserRole.CLIENT,)),
-        ("POST", "/api/v1/trainers/{trainer_id}/approve", (UserRole.CLIENT, UserRole.TRAINER)),
-        ("GET", "/api/v1/trainers/me", (UserRole.CLIENT, UserRole.ADMIN)),
-        ("PUT", "/api/v1/trainers/me", (UserRole.CLIENT, UserRole.ADMIN)),
-        ("POST", "/api/v1/submissions", (UserRole.TRAINER, UserRole.ADMIN)),
-        ("POST", "/api/v1/media/request-upload", (UserRole.TRAINER,)),
+        ("GET", "/api/v1/users", (UserRole.MEMBER, UserRole.COACH)),
+        ("GET", "/api/v1/users/coach-area", (UserRole.MEMBER,)),
+        ("POST", "/api/v1/coaches/{coach_id}/approve", (UserRole.MEMBER, UserRole.COACH)),
+        ("POST", "/api/v1/coaches/{coach_id}/verify", (UserRole.MEMBER, UserRole.COACH)),
+        ("DELETE", "/api/v1/coaches/{coach_id}/verify", (UserRole.MEMBER, UserRole.COACH)),
+        ("GET", "/api/v1/coaches/me", (UserRole.MEMBER, UserRole.ADMIN)),
+        ("PUT", "/api/v1/coaches/me", (UserRole.MEMBER, UserRole.ADMIN)),
+        ("POST", "/api/v1/submissions", (UserRole.COACH, UserRole.ADMIN)),
+        ("POST", "/api/v1/media/request-upload", (UserRole.COACH,)),
     ],
 )
 def test_role_gates_return_403(api, method, path, denied):
@@ -106,7 +108,7 @@ def test_role_gates_return_403(api, method, path, denied):
 
 def test_inactive_user_is_rejected(api):
     client, db = api
-    user = make_user(UserRole.CLIENT)
+    user = make_user(UserRole.MEMBER)
     user.is_active = False
     db.scalar.return_value = user
     assert client.get("/api/v1/users/me", headers=headers_for(user)).status_code == 403

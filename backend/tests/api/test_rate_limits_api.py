@@ -106,7 +106,7 @@ def test_upload_limit_is_per_user(api, monkeypatch):
         app.dependency_overrides[get_current_user] = lambda: user
         return client.post("/media/request-upload", json=body)
 
-    first, second = (User(id=uuid.uuid4(), role=UserRole.CLIENT, is_active=True) for _ in range(2))
+    first, second = (User(id=uuid.uuid4(), role=UserRole.MEMBER, is_active=True) for _ in range(2))
     assert request_as(first).status_code == 415
     assert_limited(request_as(first), 3600)
     assert request_as(second).status_code == 415

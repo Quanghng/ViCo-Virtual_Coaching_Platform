@@ -26,7 +26,7 @@ async def create_review(
         review, message = await review_service.create_review(
             db,
             submission_id=payload.submission_id,
-            trainer=current_user,
+            coach=current_user,
             feedback=payload.feedback,
             annotations=[annotation.model_dump() for annotation in payload.annotations],
         )
@@ -40,7 +40,7 @@ async def create_review(
             status_code=409, detail="Submission is not ready for review"
         ) from exc
     except review_service.ReviewNotAllowed as exc:
-        raise HTTPException(status_code=403, detail="Only trainers can create reviews") from exc
+        raise HTTPException(status_code=403, detail="Only coaches can create reviews") from exc
 
 
 @router.put("/{submission_id}", response_model=ReviewRead)
@@ -55,7 +55,7 @@ async def update_review(
         review, message = await review_service.update_review(
             db,
             submission_id=submission_id,
-            trainer=current_user,
+            coach=current_user,
             feedback=payload.feedback,
             annotations=[annotation.model_dump() for annotation in payload.annotations],
         )
@@ -65,7 +65,7 @@ async def update_review(
     except review_service.ReviewNotFound as exc:
         raise HTTPException(status_code=404, detail="Review not found") from exc
     except review_service.ReviewNotAllowed as exc:
-        raise HTTPException(status_code=403, detail="Only trainers can edit reviews") from exc
+        raise HTTPException(status_code=403, detail="Only coaches can edit reviews") from exc
 
 
 @router.get("/{submission_id}", response_model=ReviewRead)

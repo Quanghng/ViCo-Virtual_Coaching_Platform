@@ -17,19 +17,19 @@ router = APIRouter(prefix="/submissions", tags=["submissions"])
 @router.post("", response_model=SubmissionRead, status_code=status.HTTP_201_CREATED)
 async def create_submission(
     payload: SubmissionCreate,
-    current_user: Annotated[User, Depends(RequireRole(UserRole.CLIENT))],
+    current_user: Annotated[User, Depends(RequireRole(UserRole.MEMBER))],
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> Submission:
     try:
         return await submission_service.create_submission(
             db,
-            client=current_user,
-            trainer_id=payload.trainer_id,
+            member=current_user,
+            coach_id=payload.coach_id,
             title=payload.title,
         )
-    except submission_service.InvalidTrainer as exc:
+    except submission_service.InvalidCoach as exc:
         raise HTTPException(
-            status_code=422, detail="An active, approved trainer is required"
+            status_code=422, detail="An active, approved coach is required"
         ) from exc
 
 

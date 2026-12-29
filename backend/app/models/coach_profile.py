@@ -11,8 +11,8 @@ if TYPE_CHECKING:
     from app.models.user import User
 
 
-class TrainerProfile(Base, TimestampMixin):
-    __tablename__ = "trainer_profiles"
+class CoachProfile(Base, TimestampMixin):
+    __tablename__ = "coach_profiles"
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
@@ -29,5 +29,6 @@ class TrainerProfile(Base, TimestampMixin):
     bio: Mapped[str | None] = mapped_column(Text, nullable=True)
     specialization: Mapped[str | None] = mapped_column(String(255), nullable=True)
     is_approved: Mapped[bool] = mapped_column(server_default=false(), nullable=False)
+    is_verified: Mapped[bool] = mapped_column(server_default=false(), nullable=False)
 
-    user: Mapped["User"] = relationship(back_populates="trainer_profile")
+    user: Mapped["User"] = relationship(back_populates="coach_profile")

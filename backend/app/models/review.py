@@ -22,7 +22,7 @@ class Review(Base, TimestampMixin):
         nullable=False,
         unique=True,
     )
-    trainer_id: Mapped[uuid.UUID] = mapped_column(
+    coach_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id"), nullable=False, index=True
     )
     feedback: Mapped[str] = mapped_column(Text, nullable=False)

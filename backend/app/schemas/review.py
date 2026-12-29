@@ -39,7 +39,7 @@ class ReviewRead(BaseModel):
 
     id: uuid.UUID
     submission_id: uuid.UUID
-    trainer_id: uuid.UUID
+    coach_id: uuid.UUID
     feedback: str
     annotations: list[ReviewAnnotationRead]
     created_at: datetime

@@ -6,7 +6,7 @@ import uuid
 
 import pytest
 import redis.asyncio as redis
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, text
 
 from app.api.deps import get_redis
 from app.core.config import settings
@@ -62,9 +62,13 @@ async def test_migration_stops_on_duplicates(submission_api, database_url, capfd
     run_alembic(database, "downgrade", "c5a8d2f4b6e1")
     try:
         async with sessions.begin() as db:
-            db.add_all(
-                User(email=email, hashed_password="x", is_active=True)
-                for email in ("Dup@x.com", "dup@x.com")
+            # Raw SQL: the models describe the head schema, not this older one.
+            await db.execute(
+                text(
+                    "INSERT INTO users (id, email, hashed_password, role, is_active) "
+                    "VALUES (gen_random_uuid(), :email, 'x', 'CLIENT', true)"
+                ),
+                [{"email": email} for email in ("Dup@x.com", "dup@x.com")],
             )
         with pytest.raises(subprocess.CalledProcessError):
             run_alembic(database, "upgrade", "head")

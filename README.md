@@ -113,8 +113,8 @@ flowchart TD
 
 ## Key Features
 
-- **Role-Based Access Control (RBAC)** — JWT authentication with strict `CLIENT`, `TRAINER`/`COACH`, and `ADMIN` roles enforced via FastAPI dependency injection (`RequireRole(...)`).
-- **Discipline-Agnostic Profiles** — Coaches set bios, hourly rates, specialties (e.g. "PGA Golf Pro", "B-Boying", "Olympic Weightlifting"), and availability. Clients track skill levels and goals.
+- **Role-Based Access Control (RBAC)** — JWT authentication with strict `MEMBER`, `COACH`, and `ADMIN` roles enforced via FastAPI dependency injection (`RequireRole(...)`).
+- **Discipline-Agnostic Profiles** — Coaches set bios, hourly rates, specialties (e.g. "PGA Golf Pro", "B-Boying", "Olympic Weightlifting"), and availability. Members track skill levels and goals.
 - **Direct-to-Storage Uploads** — Secure multipart uploads straight to object storage with UI progress bars; optimized for short, high-framerate movement capture.
 - **Async Video Transcoding & Validation** — Background FFmpeg workers enforce the 60-second maximum, package HLS streams, and extract thumbnails without blocking the API.
 - **Real-Time Chat & Submissions** — Unified messaging with discriminated message types: `TEXT`, `SYSTEM`, `MEDIA_SUBMISSION`, `REVIEW`.
@@ -262,11 +262,11 @@ All endpoints are versioned under `/api/v1`:
 ```text
 /api/v1/auth            # register, login (JWT)
 /api/v1/users           # current user, profile
-/api/v1/trainers        # coach discovery & profiles
-/api/v1/submissions     # client movement submissions
+/api/v1/coaches        # coach discovery & profiles
+/api/v1/submissions     # member movement submissions
 /api/v1/media           # presigned upload/playback URLs
 /api/v1/realtime        # SSE stream + single-use stream tickets
-/api/v1/reviews         # trainer feedback & annotations
+/api/v1/reviews         # coach feedback & annotations
 /api/v1/conversations   # chat threads
 /api/v1/webhooks        # storage ObjectCreated callbacks
 ```
@@ -300,8 +300,8 @@ Media workers use `prefetch_count = 1` so a single worker never accepts multiple
 
 The initial backend submission workflow is available:
 
-1. As a client, `POST /api/v1/submissions` with `trainer_id` and `title` to create a
-    draft assigned to an active, approved trainer (`GET /api/v1/trainers`). A dedicated conversation record is created
+1. As a member, `POST /api/v1/submissions` with `coach_id` and `title` to create a
+    draft assigned to an active, approved coach (`GET /api/v1/coaches`). A dedicated conversation record is created
     with it; chat is not implemented yet.
 2. Include the returned submission ID as `submission_id` in
     `POST /api/v1/media/request-upload`. The owner's draft is atomically reserved for
@@ -310,24 +310,24 @@ The initial backend submission workflow is available:
 3. Upload directly to storage as before. Backend media transitions update the
     linked submission in the same PostgreSQL transaction.
 4. Read `GET /api/v1/submissions/{id}` or list via `GET /api/v1/submissions`, with
-    optional `status`, `limit`, and `offset`. Only the client, assigned trainer,
+    optional `status`, `limit`, and `offset`. Only the member, assigned coach,
     or an administrator can read a submission. No playback URLs are returned.
 
 Apply the migrations with `alembic upgrade head` before using this API.
-The Next.js homepage opens `/submissions`. Sign in at `/profile`; clients can
-create a draft by picking an approved trainer and a title, then upload its clip
-from the detail page. Lists are scoped by the backend to the client, assigned
-trainer, or administrator and support status filters and pagination. `/upload`
+The Next.js homepage opens `/submissions`. Sign in at `/profile`; members can
+create a draft by picking an approved coach and a title, then upload its clip
+from the detail page. Lists are scoped by the backend to the member, assigned
+coach, or administrator and support status filters and pagination. `/upload`
 continues to support standalone uploads.
 
 Submission reads refresh on page load, focus, network reconnection, SSE stream
 connection, and `media_updated` events. Lists poll every five seconds; details
 poll until `READY`, `FAILED`, or `REVIEWED`. Transient request failures continue
-polling, while access errors stop it. This also updates trainer views without
+polling, while access errors stop it. This also updates coach views without
 requiring owner-targeted media events. No new SSE event contract was introduced.
 
-New trainers must be approved by an administrator on `/admin` before clients can
-pick them. Submission-specific SSE events remain future work. Trainers
+New coaches must be approved by an administrator on `/admin` before members can
+pick them. Submission-specific SSE events remain future work. Coaches
 submit reviews with timestamped annotations on the submission page and can edit
 them afterwards. Upload reservation is one-shot:
 cancellation or failure after a ticket is issued can leave a submission `PENDING`.
@@ -346,7 +346,7 @@ npm run dev
 npm run test:e2e
 ```
 
-Browser tests run desktop and mobile client/trainer scenarios against mocked API
+Browser tests run desktop and mobile member/coach scenarios against mocked API
 and storage responses. Playback tests decode a synthetic H.264 fixture served by a
 local HTTP server through mocked ticket redirects, including seeking and renewal;
 they do not verify live MinIO, RabbitMQ, Redis, or FFmpeg.
@@ -360,7 +360,7 @@ DRAFT → PENDING → UPLOADED → TRANSCODING → READY → REVIEWED
 
 ### Secure playback
 
-Buckets remain private. To play media, the client requests access, FastAPI authenticates and authorizes the user (owner, assigned trainer, or admin), then mints a **short-lived (5-minute) signed GET URL** — the API never proxies the media stream itself.
+Buckets remain private. To play media, the client requests access, FastAPI authenticates and authorizes the user (owner, assigned coach, or admin), then mints a **short-lived (5-minute) signed GET URL** — the API never proxies the media stream itself.
 
 `GET /api/v1/media/{asset_id}/play` requires a bearer access token and a `READY`
 asset. It returns `asset_id`, `playlist_url`, optional `thumbnail_url`,

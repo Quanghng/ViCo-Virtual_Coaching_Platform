@@ -3,7 +3,7 @@
 Chosen 2026-12-29 (direction C in `docs/phase-D1-notes.md`). Values live in `app/globals.css`; this page says how to use them.
 
 ## Who and what
-People film themselves doing something and ask a trainer for feedback. Badminton comes first, then gym, other sports, maybe yoga or cooking. The one thing every clip shares is **time**, so time is the visual motif: the ruler under the video, and notes tied to a moment.
+People film themselves doing something and ask a coach for feedback. Badminton comes first, then gym, other sports, maybe yoga or cooking. The one thing every clip shares is **time**, so time is the visual motif: the ruler under the video, and notes tied to a moment.
 
 - **Mood:** premium and minimal, with some athletic energy. The energy comes from wide bold headings and cobalt, not decoration.
 - **Neutral:** no motif, icon or wording from one category. Say "clip", "note", "review"; never "set", "rep" or "rally". Sample content uses badminton.
@@ -37,6 +37,7 @@ Archivo for everything. `h1` and `h2` are styled globally (bold, 125% width), so
 ## Components (`components/`)
 - `Button`: one `primary` per form or view, `secondary` for the rest, `icon` with an `aria-label`. At least 44px high.
 - `StatusBadge`: every submission status.
+- `VerifiedBadge`: icon and the word "Verified", next to the name of a coach an admin has verified. Inside a native `<select>` it is plain text ("Tia - Verified - Squats"), with the real badge under the field once chosen. Unverified coaches get no mark; only the coach's own Account page says "Not verified".
 - `Message`: `error` is announced to screen readers; `empty` says what is missing and, where possible, what to do.
 - `SiteNav`: links per role.
 - `field` and `card` are CSS utilities for native inputs and boxes.
@@ -44,5 +45,9 @@ Archivo for everything. `h1` and `h2` are styled globally (bold, 125% width), so
 Add a shared component only when a second screen needs it.
 
 ## Words and motion
+- **Members and coaches are equals.** Members want feedback, coaches give it. Nobody is ranked above anyone.
+- At sign-up the choice is "I want feedback" (`MEMBER`) or "I give feedback" (`COACH`). The field's accessible name stays "Role".
+- Between people, use names, not roles: "Feedback from Tia", "From Cleo". Show "Member", "Coach" or "Admin" (`roleLabels`) only where a label is needed, such as a form field or the user table. Never show the raw value.
+- Avoid "student", "lesson", "learn" and "correction". Never call a person a "client".
 - Say what happens: "Submit review", not "OK". Errors say what went wrong and what to do.
 - Motion only answers an action (marker moves, colour changes). Reduced motion is respected globally.

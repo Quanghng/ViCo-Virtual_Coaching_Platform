@@ -43,18 +43,18 @@ def headers_for(user):
 
 def test_list_users_is_admin_only(users_api):
     client, db = users_api
-    admin, client_user = make_user(UserRole.ADMIN), make_user(UserRole.CLIENT)
+    admin, member_user = make_user(UserRole.ADMIN), make_user(UserRole.MEMBER)
 
     assert client.get("/api/v1/users").status_code == 401
 
-    for role in (UserRole.CLIENT, UserRole.TRAINER):
+    for role in (UserRole.MEMBER, UserRole.COACH):
         db.scalar.return_value = make_user(role)
         user = db.scalar.return_value
         assert client.get("/api/v1/users", headers=headers_for(user)).status_code == 403
 
     db.scalar.return_value = admin
-    db.scalars.return_value = [admin, client_user]
+    db.scalars.return_value = [admin, member_user]
     response = client.get("/api/v1/users", headers=headers_for(admin))
     assert response.status_code == 200
-    assert [u["role"] for u in response.json()] == ["ADMIN", "CLIENT"]
+    assert [u["role"] for u in response.json()] == ["ADMIN", "MEMBER"]
     assert "hashed_password" not in response.text

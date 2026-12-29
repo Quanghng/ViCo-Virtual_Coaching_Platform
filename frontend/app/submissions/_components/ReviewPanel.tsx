@@ -11,7 +11,7 @@ import type { Review, ReviewUpdate, User } from "@/lib/api/types";
 interface ReviewPanelProps {
   submissionId: string;
   submissionStatus: string;
-  trainerId: string;
+  coachId: string;
   user: User;
 }
 
@@ -102,18 +102,18 @@ function ReviewForm({ initial, submitLabel, pending, error, onSubmit, onCancel }
   );
 }
 
-export function ReviewPanel({ submissionId, submissionStatus, trainerId, user }: ReviewPanelProps) {
+export function ReviewPanel({ submissionId, submissionStatus, coachId, user }: ReviewPanelProps) {
   const reviewQuery = useReview(user.id, submissionId);
   const createReview = useCreateReview(user.id, submissionId);
   const updateReview = useUpdateReview(user.id, submissionId);
   const [editing, setEditing] = useState(false);
 
-  const isAssignedTrainer = user.role === "TRAINER" && user.id === trainerId;
+  const isAssignedCoach = user.role === "COACH" && user.id === coachId;
   const review = reviewQuery.data;
-  const canCreate = isAssignedTrainer && submissionStatus === "READY" && !review;
+  const canCreate = isAssignedCoach && submissionStatus === "READY" && !review;
 
   if (reviewQuery.isPending) return <section className="border-b py-6"><p role="status">Loading review...</p></section>;
-  // Only a failed first load: a failed refetch must not discard what the trainer is typing.
+  // Only a failed first load: a failed refetch must not discard what the coach is typing.
   if (reviewQuery.isLoadingError) {
     return <section className="border-b py-6" aria-labelledby="review-heading"><h2 id="review-heading">Review</h2><Message tone="error" className="mt-3">{reviewErrorMessage(reviewQuery.error)}</Message></section>;
   }
@@ -122,7 +122,7 @@ export function ReviewPanel({ submissionId, submissionStatus, trainerId, user }:
     <section className="border-b py-6" aria-labelledby="review-heading">
       <div className="flex items-center justify-between gap-4">
         <h2 id="review-heading">Review</h2>
-        {review && isAssignedTrainer && !editing && (
+        {review && isAssignedCoach && !editing && (
           <Button onClick={() => { updateReview.reset(); setEditing(true); }}>Edit review</Button>
         )}
       </div>

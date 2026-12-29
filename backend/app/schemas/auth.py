@@ -25,7 +25,7 @@ class UserCreate(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=72)
     full_name: FullName
-    role: Literal[UserRole.CLIENT, UserRole.TRAINER] = UserRole.CLIENT
+    role: Literal[UserRole.MEMBER, UserRole.COACH] = UserRole.MEMBER
 
 
 class UserRead(BaseModel):
@@ -39,4 +39,5 @@ class UserRead(BaseModel):
 
 
 class UserAdminRead(UserRead):
-    is_approved_trainer: bool
+    is_approved_coach: bool
+    is_verified_coach: bool

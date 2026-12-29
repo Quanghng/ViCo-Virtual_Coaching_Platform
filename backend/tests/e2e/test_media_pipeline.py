@@ -23,7 +23,7 @@ from app.core.config import settings
 from app.core.storage import S3StorageClient
 from app.models import Conversation, MediaAsset, Submission, User
 from app.schemas.events import MediaUploadedEvent, MediaUploadedPayload
-from app.services import trainer_service
+from app.services import coach_service
 
 pytestmark = [
     pytest.mark.anyio,
@@ -54,7 +54,7 @@ async def _token(http: httpx.AsyncClient, email: str, password: str) -> str:
 
 @pytest.fixture
 async def stack():
-    """A fresh client + trainer pair; removes everything they created afterwards."""
+    """A fresh member + coach pair; removes everything they created afterwards."""
     async with httpx.AsyncClient(timeout=10) as http:
         try:
             await http.get(API.removesuffix("/api/v1") + "/health")
@@ -64,7 +64,7 @@ async def stack():
         password = "e2e-" + uuid.uuid4().hex
         user_ids = []
         tokens = {}
-        for role in ("CLIENT", "TRAINER"):
+        for role in ("MEMBER", "COACH"):
             email = f"e2e-{role.lower()}-{uuid.uuid4().hex[:12]}@example.com"
             response = await http.post(
                 f"{API}/auth/register",
@@ -79,7 +79,7 @@ async def stack():
             user_ids.append(uuid.UUID(response.json()["id"]))
             tokens[role] = await _token(http, email, password)
         try:
-            await _approve_trainer(user_ids[1])
+            await _approve_coach(user_ids[1])
             yield http, tokens, user_ids
         finally:
             await _cleanup(user_ids)
@@ -92,12 +92,12 @@ async def _reset_rate_limits() -> None:
             await client.delete(key)
 
 
-async def _approve_trainer(trainer_id: uuid.UUID) -> None:
+async def _approve_coach(coach_id: uuid.UUID) -> None:
     """Through the service: admins cannot be registered, so there is no token to use."""
     engine = create_async_engine(settings.DATABASE_URL)
     try:
         async with AsyncSession(engine) as db, db.begin():
-            await trainer_service.approve(db, trainer_id)
+            await coach_service.approve(db, coach_id)
     finally:
         await engine.dispose()
 
@@ -120,9 +120,9 @@ async def _cleanup(user_ids: list[uuid.UUID]) -> None:
         async with engine.begin() as db:
             # FK order: assets -> submissions -> conversations (messages cascade) -> users.
             await db.execute(delete(MediaAsset).where(MediaAsset.owner_id.in_(user_ids)))
-            await db.execute(delete(Submission).where(Submission.client_id.in_(user_ids)))
+            await db.execute(delete(Submission).where(Submission.member_id.in_(user_ids)))
             await db.execute(
-                delete(Conversation).where(Conversation.client_id.in_(user_ids))
+                delete(Conversation).where(Conversation.member_id.in_(user_ids))
             )
             await db.execute(delete(User).where(User.id.in_(user_ids)))
     finally:
@@ -130,11 +130,11 @@ async def _cleanup(user_ids: list[uuid.UUID]) -> None:
 
 
 async def _upload(http, tokens, user_ids, content: bytes) -> str:
-    client = {"Authorization": f"Bearer {tokens['CLIENT']}"}
+    member = {"Authorization": f"Bearer {tokens['MEMBER']}"}
     response = await http.post(
         f"{API}/submissions",
-        json={"trainer_id": str(user_ids[1]), "title": "e2e pipeline"},
-        headers=client,
+        json={"coach_id": str(user_ids[1]), "title": "e2e pipeline"},
+        headers=member,
     )
     assert response.status_code == 201, response.text
     submission_id = response.json()["id"]
@@ -146,7 +146,7 @@ async def _upload(http, tokens, user_ids, content: bytes) -> str:
             "size_bytes": len(content),
             "submission_id": submission_id,
         },
-        headers=client,
+        headers=member,
     )
     assert response.status_code == 201, response.text
     ticket = response.json()
@@ -183,10 +183,10 @@ async def _wait_for(http, token: str, submission_id: str, terminal: str) -> dict
 async def test_upload_reaches_ready_and_plays(stack):
     http, tokens, user_ids = stack
     submission_id = await _upload(http, tokens, user_ids, VIDEO.read_bytes())
-    body = await _wait_for(http, tokens["CLIENT"], submission_id, "READY")
+    body = await _wait_for(http, tokens["MEMBER"], submission_id, "READY")
 
-    # The assigned trainer can play it too; check both sides of the contract.
-    for role in ("CLIENT", "TRAINER"):
+    # The assigned coach can play it too; check both sides of the contract.
+    for role in ("MEMBER", "COACH"):
         play = await http.get(
             f"{API}/media/{body['media_asset']['id']}/play",
             headers={"Authorization": f"Bearer {tokens[role]}"},
@@ -214,7 +214,7 @@ async def test_upload_reaches_ready_and_plays(stack):
 async def test_non_video_upload_fails(stack):
     http, tokens, user_ids = stack
     submission_id = await _upload(http, tokens, user_ids, b"this is not a video\n" * 50)
-    await _wait_for(http, tokens["CLIENT"], submission_id, "FAILED")
+    await _wait_for(http, tokens["MEMBER"], submission_id, "FAILED")
 
 
 def _worker_log_lines(needle: str) -> list[tuple[str, str]]:
@@ -264,7 +264,7 @@ async def test_concurrent_uploads_spread_across_workers(stack):
         *(_upload(http, tokens, user_ids, clip) for _ in range(3))
     )
     bodies = await asyncio.gather(
-        *(_wait_for(http, tokens["CLIENT"], s, "READY") for s in submissions)
+        *(_wait_for(http, tokens["MEMBER"], s, "READY") for s in submissions)
     )
     workers = {
         container
@@ -283,7 +283,7 @@ async def test_duplicate_delivery_keeps_asset_ready(stack):
     """The same media.uploaded delivered twice must not regress status or mix output."""
     http, tokens, user_ids = stack
     submission_id = await _upload(http, tokens, user_ids, VIDEO.read_bytes())
-    body = await _wait_for(http, tokens["CLIENT"], submission_id, "READY")
+    body = await _wait_for(http, tokens["MEMBER"], submission_id, "READY")
     asset_id = body["media_asset"]["id"]
     owner_id = user_ids[0]
     before = await _derived_etags(owner_id, asset_id)
@@ -320,16 +320,16 @@ async def test_duplicate_delivery_keeps_asset_ready(stack):
             f"Timed out after {TIMEOUT_SECONDS}s: duplicates of {asset_id} were not "
             f"both reprocessed ({_worker_log_lines(asset_id)})"
         )
-        await _assert_ready(http, tokens["CLIENT"], submission_id, asset_id)
+        await _assert_ready(http, tokens["MEMBER"], submission_id, asset_id)
         await asyncio.sleep(0.5)
     await asyncio.sleep(1)  # let the API consume the duplicates' last status events
-    await _assert_ready(http, tokens["CLIENT"], submission_id, asset_id)
+    await _assert_ready(http, tokens["MEMBER"], submission_id, asset_id)
 
     # Deterministic keys and byte-identical encodes: same objects, same ETags.
     assert await _derived_etags(owner_id, asset_id) == before
     play = await http.get(
         f"{API}/media/{asset_id}/play",
-        headers={"Authorization": f"Bearer {tokens['CLIENT']}"},
+        headers={"Authorization": f"Bearer {tokens['MEMBER']}"},
     )
     assert play.status_code == 200, play.text
     playlist = await http.get(play.json()["playlist_url"])

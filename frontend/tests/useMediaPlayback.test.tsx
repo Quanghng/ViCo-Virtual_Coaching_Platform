@@ -59,7 +59,7 @@ afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe("private HLS playback", () => {
   it("loads the signed playlist and sends segments only through the ticket template", async () => {
-    render(<MediaPlayer assetId="asset" userId="client" />);
+    render(<MediaPlayer assetId="asset" userId="member" />);
     await flush();
     expect(mocks.get).toHaveBeenCalledWith("/api/v1/media/asset/play", { signal: expect.any(AbortSignal) });
     expect(mocks.source).toHaveBeenCalledWith(ticket.playlist_url);
@@ -74,7 +74,7 @@ describe("private HLS playback", () => {
   });
 
   it("renews before expiry without recreating the player or resetting its position", async () => {
-    render(<MediaPlayer assetId="asset" userId="client" />);
+    render(<MediaPlayer assetId="asset" userId="member" />);
     await flush();
     const video = screen.getByLabelText("Submission clip") as HTMLVideoElement;
     video.currentTime = 17;
@@ -90,7 +90,7 @@ describe("private HLS playback", () => {
   });
 
   it("deduplicates renewal after sleep and cancels an aborted fragment before dispatch", async () => {
-    render(<MediaPlayer assetId="asset" userId="client" />);
+    render(<MediaPlayer assetId="asset" userId="member" />);
     await flush();
     vi.setSystemTime(Date.now() + 310_000);
     let resolve!: (value: { data: PlaybackTicket }) => void;
@@ -109,7 +109,7 @@ describe("private HLS playback", () => {
 
   it.each([401, 403, 404, 409])("handles HTTP %s without exposing signed URLs or retrying automatically", async (status) => {
     mocks.get.mockRejectedValue({ isAxiosError: true, response: { status }, message: ticket.playlist_url });
-    render(<MediaPlayer assetId="asset" userId="client" />);
+    render(<MediaPlayer assetId="asset" userId="member" />);
     await flush();
     expect(screen.getByRole("alert").textContent).not.toContain("signature");
     expect(mocks.source).not.toHaveBeenCalled();
@@ -122,7 +122,7 @@ describe("private HLS playback", () => {
   });
 
   it("stops playback and removes credentials if renewal loses authorization", async () => {
-    render(<MediaPlayer assetId="asset" userId="client" />);
+    render(<MediaPlayer assetId="asset" userId="member" />);
     await flush();
     mocks.get.mockRejectedValue({ isAxiosError: true, response: { status: 404 } });
     await act(async () => { await vi.advanceTimersByTimeAsync(270_000); });
@@ -132,7 +132,7 @@ describe("private HLS playback", () => {
   });
 
   it("cleans up requests, media and renewal timers on unmount", async () => {
-    const view = render(<MediaPlayer assetId="asset" userId="client" />);
+    const view = render(<MediaPlayer assetId="asset" userId="member" />);
     await flush();
     const signal = mocks.get.mock.calls[0][1].signal as AbortSignal;
     view.unmount();
@@ -145,8 +145,8 @@ describe("private HLS playback", () => {
   it("discards a late response after the user changes", async () => {
     let resolve!: (value: { data: PlaybackTicket }) => void;
     mocks.get.mockReturnValueOnce(new Promise((done) => { resolve = done; }));
-    const view = render(<MediaPlayer assetId="asset" userId="client" />);
-    view.rerender(<MediaPlayer assetId="asset" userId="trainer" />);
+    const view = render(<MediaPlayer assetId="asset" userId="member" />);
+    view.rerender(<MediaPlayer assetId="asset" userId="coach" />);
     await flush();
     resolve({ data: ticket });
     await flush();
@@ -155,7 +155,7 @@ describe("private HLS playback", () => {
   });
 
   it("rejects unmanaged segment names and handles fatal player errors", async () => {
-    render(<MediaPlayer assetId="asset" userId="client" />);
+    render(<MediaPlayer assetId="asset" userId="member" />);
     await flush();
     loader().load(context("source.mp4"), config, callbacks);
     await flush();
@@ -169,7 +169,7 @@ describe("private HLS playback", () => {
 
   it("shows an explicit unsupported state without trying unsafe native HLS", async () => {
     mocks.supported.mockReturnValue(false);
-    render(<MediaPlayer assetId="asset" userId="client" />);
+    render(<MediaPlayer assetId="asset" userId="member" />);
     await flush();
     expect(screen.getByRole("alert").textContent).toContain("not supported");
     expect(mocks.get).not.toHaveBeenCalled();
