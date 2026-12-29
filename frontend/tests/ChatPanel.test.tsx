@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { expect, it, vi } from "vitest";
 
@@ -27,4 +27,22 @@ it("renders each message type and posts a trimmed text message", async () => {
   fireEvent.change(screen.getByLabelText("Message"), { target: { value: "  hello  " } });
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
   await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith("/api/v1/conversations/c/messages", { content: "hello" }));
+});
+
+it("scrolls to the newest message, and only when there is a new one", async () => {
+  const text = (id: string) => ({ ...base, id, sender_id: "other", type: "TEXT", content: `Message ${id}`, media_asset_id: null, review_id: null });
+  vi.mocked(apiClient.get).mockResolvedValue({ data: [text("1")] });
+  const client = new QueryClient();
+  render(<QueryClientProvider client={client}><ChatPanel conversationId="c" userId="client" /></QueryClientProvider>);
+  await screen.findByText("Message 1");
+  const list = screen.getByRole("list");
+  Object.defineProperty(list, "scrollHeight", { value: 500 }); // jsdom has no layout
+
+  await act(() => client.invalidateQueries({ queryKey: ["messages"] }));
+  expect(list.scrollTop).toBe(0);
+
+  vi.mocked(apiClient.get).mockResolvedValue({ data: [text("1"), text("2")] });
+  await act(() => client.invalidateQueries({ queryKey: ["messages"] }));
+  await screen.findByText("Message 2");
+  expect(list.scrollTop).toBe(500);
 });

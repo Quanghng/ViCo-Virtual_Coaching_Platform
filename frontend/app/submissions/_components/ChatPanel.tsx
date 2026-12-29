@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 
 import { MessageRenderer } from "@/app/submissions/_components/MessageRenderer";
@@ -10,6 +10,13 @@ export function ChatPanel({ conversationId, userId }: { conversationId: string; 
   const messages = useMessages(userId, conversationId);
   const post = usePostMessage(userId, conversationId);
   const [draft, setDraft] = useState("");
+  const listRef = useRef<HTMLUListElement>(null);
+  const lastMessageId = messages.data?.at(-1)?.id;
+
+  // Scrolls the list only, not the page. Keyed on the id, so a refetch without a new message leaves it alone.
+  useEffect(() => {
+    if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
+  }, [lastMessageId]);
 
   function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -24,7 +31,7 @@ export function ChatPanel({ conversationId, userId }: { conversationId: string; 
       {messages.isPending && <p role="status" className="mt-2">Loading messages...</p>}
       {messages.isError && <p role="alert" className="mt-2 text-red-600">{messageErrorMessage(messages.error)}</p>}
       {messages.data && (
-        <ul aria-live="polite" className="mt-4 flex max-h-96 flex-col gap-2 overflow-y-auto">
+        <ul ref={listRef} aria-live="polite" className="mt-4 flex max-h-96 flex-col gap-2 overflow-y-auto">
           {messages.data.map((message) => <MessageRenderer key={message.id} message={message} userId={userId} />)}
           {messages.data.length === 0 && <li className="text-sm text-gray-500">No messages yet.</li>}
         </ul>
