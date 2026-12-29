@@ -28,8 +28,8 @@ Run them in order: later phases use the test harness and health checks from earl
 - [x] Phase D1 — Design direction and foundations (done 2026-12-29)
 - [x] Role rename — `MEMBER` and `COACH` everywhere, before D2 (done 2026-12-29)
 - [x] Verified coach badge — separate from approval, before D2 (done 2026-12-29)
-- [ ] Phase D2 — Core journey design ← **current priority**
-- [ ] Phase D3 — Remaining screens and final polish
+- [x] Phase D2 — Core journey design (done 2026-12-29)
+- [ ] Phase D3 — Remaining screens and final polish ← **current priority**
 - [ ] Phase 10b — Live and private pilot → **M1**
 - [ ] Phase 11 — Email: verification, password reset, "review ready"
 - [ ] Phase 12 — Upload recovery

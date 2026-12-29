@@ -40,6 +40,8 @@ Archivo for everything. `h1` and `h2` are styled globally (bold, 125% width), so
 - `VerifiedBadge`: icon and the word "Verified", next to the name of a coach an admin has verified. Inside a native `<select>` it is plain text ("Tia - Verified - Squats"), with the real badge under the field once chosen. Unverified coaches get no mark; only the coach's own Account page says "Not verified".
 - `Message`: `error` is announced to screen readers; `empty` says what is missing and, where possible, what to do.
 - `SiteNav`: links per role.
+- `Timeline` (submission page): a marker per note under the video. Overlapping labels move down a row. The note being played is cobalt on the ruler and `selected` in the list.
+- Times read `0:02.5`, always through `formatTime`.
 - `field` and `card` are CSS utilities for native inputs and boxes.
 
 Add a shared component only when a second screen needs it.

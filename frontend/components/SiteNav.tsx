@@ -19,7 +19,7 @@ export function SiteNav() {
 
   return (
     <nav aria-label="Main navigation" className="border-b">
-      <div className="mx-auto flex min-h-16 w-full max-w-7xl items-center gap-5 px-4 sm:gap-7 sm:px-8">
+      <div className="mx-auto flex min-h-16 w-full max-w-screen-2xl items-center gap-5 px-4 sm:gap-7 sm:px-8">
         <Link href="/submissions" className="mr-auto inline-flex min-h-11 items-center text-xl font-extrabold font-stretch-expanded">ViCo</Link>
         {user && <Link href="/submissions" aria-current={current("/submissions")} className={link}>Submissions</Link>}
         {/* Hidden for convenience only: the backend refuses non-admins. */}

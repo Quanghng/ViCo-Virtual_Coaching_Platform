@@ -131,6 +131,19 @@ describe("private HLS playback", () => {
     expect(screen.getByLabelText("Submission clip").hasAttribute("poster")).toBe(false);
   });
 
+  it("changes the playback speed and follows the browser's own speed menu", async () => {
+    render(<MediaPlayer assetId="asset" userId="member" />);
+    await flush();
+    const video = screen.getByLabelText("Submission clip") as HTMLVideoElement;
+    const speed = screen.getByLabelText("Speed") as HTMLSelectElement;
+    expect(speed.value).toBe("1");
+    fireEvent.change(speed, { target: { value: "0.5" } });
+    expect([video.playbackRate, video.defaultPlaybackRate, speed.value]).toEqual([0.5, 0.5, "0.5"]);
+    video.playbackRate = 1.5;
+    fireEvent(video, new Event("ratechange"));
+    expect(speed.value).toBe("1.5");
+  });
+
   it("cleans up requests, media and renewal timers on unmount", async () => {
     const view = render(<MediaPlayer assetId="asset" userId="member" />);
     await flush();

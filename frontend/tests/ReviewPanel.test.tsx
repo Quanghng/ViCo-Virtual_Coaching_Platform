@@ -41,11 +41,11 @@ describe("ReviewPanel", () => {
     renderPanel();
     await waitFor(() => expect(screen.getByLabelText("Feedback")).toBeTruthy());
     fireEvent.change(screen.getByLabelText("Feedback"), { target: { value: "Keep your hips level." } });
-    fireEvent.change(screen.getByLabelText("Time (seconds)"), { target: { value: "2.5" } });
+    fireEvent.change(screen.getByLabelText("Time"), { target: { value: "2.5" } });
     fireEvent.change(screen.getByLabelText("Annotation"), { target: { value: "Drive through the foot." } });
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     // An added annotation can still be corrected before submitting.
-    fireEvent.change(screen.getByLabelText("Time of annotation 1 (seconds)"), { target: { value: "3" } });
+    fireEvent.change(screen.getByLabelText("Time of annotation 1"), { target: { value: "3" } });
     fireEvent.click(screen.getByRole("button", { name: "Submit review" }));
     await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith("/api/v1/reviews", {
       submission_id: "submission",
@@ -68,7 +68,7 @@ describe("ReviewPanel", () => {
     } });
     renderPanel(member, "REVIEWED");
     await waitFor(() => expect(screen.getByText("Keep your hips level.")).toBeTruthy());
-    expect(screen.getByText("2.5s")).toBeTruthy();
+    expect(screen.getByText("0:02.5")).toBeTruthy();
     expect(screen.getByText("Drive through the foot.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Edit review" })).toBeNull();
   });
@@ -86,7 +86,7 @@ describe("ReviewPanel", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Edit review" }));
     fireEvent.change(screen.getByLabelText("Feedback"), { target: { value: "Edited feedback" } });
-    fireEvent.change(screen.getByLabelText("Time of annotation 1 (seconds)"), { target: { value: "4.5" } });
+    fireEvent.change(screen.getByLabelText("Time of annotation 1"), { target: { value: "4.5" } });
     fireEvent.change(screen.getByLabelText("Text of annotation 1"), { target: { value: "Edited note" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     // A failed save keeps the form and what was typed.

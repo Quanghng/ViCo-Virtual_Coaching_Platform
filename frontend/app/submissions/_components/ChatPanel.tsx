@@ -28,18 +28,23 @@ export function ChatPanel({ conversationId, userId, coachName }: { conversationI
   }
 
   return (
-    <section className="border-b py-6" aria-labelledby="chat">
+    <section aria-labelledby="chat">
       <h2 id="chat">Chat</h2>
       {messages.isPending && <p role="status" className="mt-2">Loading messages...</p>}
-      {messages.isError && <Message tone="error" className="mt-2">{messageErrorMessage(messages.error)}</Message>}
+      {messages.isError && (
+        <div className="mt-3 space-y-3">
+          <Message tone="error" className="text-sm">{messageErrorMessage(messages.error)}</Message>
+          <Button disabled={messages.isFetching} onClick={() => void messages.refetch()}>Try again</Button>
+        </div>
+      )}
       {messages.data && (
         <ul ref={listRef} aria-live="polite" className="mt-4 flex max-h-96 flex-col gap-2 overflow-y-auto">
           {messages.data.map((message) => <MessageRenderer key={message.id} message={message} userId={userId} coachName={coachName} />)}
-          {messages.data.length === 0 && <li className="text-sm text-muted">No messages yet.</li>}
+          {messages.data.length === 0 && <li className="text-sm text-muted">No messages yet. Ask a question or say hello.</li>}
         </ul>
       )}
       <form onSubmit={send} className="mt-4 flex gap-2">
-        <input aria-label="Message" value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={4000} className="min-w-0 flex-1 field" />
+        <input aria-label="Message" placeholder="Write a message" value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={4000} className="min-w-0 flex-1 field" />
         <Button variant="primary" type="submit" disabled={post.isPending || !draft.trim()}>Send</Button>
       </form>
       {post.isError && <Message tone="error" className="mt-2">{messageErrorMessage(post.error)}</Message>}

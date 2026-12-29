@@ -115,6 +115,7 @@ test("plays private HLS, seeks, and renews access without replacing the video", 
   let tickets = 0;
   let redirects = 0;
   let storageReads = 0;
+  let postedTime: number | undefined;
   const mediaCredentials: (string | undefined)[] = [];
   const pageErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
@@ -147,6 +148,11 @@ test("plays private HLS, seeks, and renews access without replacing the video", 
     } });
     if (url.pathname === "/api/v1/conversations/conversation/messages") return route.fulfill({ json: [] });
     if (url.pathname === `/api/v1/reviews/${submissionId}`) return route.fulfill({ status: 404, json: { detail: "Review not found" } });
+    if (url.pathname === "/api/v1/reviews") {
+      const { annotations, ...input } = route.request().postDataJSON();
+      postedTime = annotations[0].timestamp_seconds;
+      return route.fulfill({ status: 201, json: { ...input, id: "review", coach_id: coachId, created_at: "2026-09-08T12:00:00Z", updated_at: "2026-09-08T12:00:00Z", annotations: [{ ...annotations[0], id: "note", created_at: "2026-09-08T12:00:00Z" }] } });
+    }
     if (url.pathname === "/api/v1/media/asset/play") {
       expect(route.request().headers().authorization).toBe("Bearer test-login-token");
       tickets++;
@@ -187,5 +193,29 @@ test("plays private HLS, seeks, and renews access without replacing the video", 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath("playback.png"), fullPage: true });
+
+  await page.getByLabel("Speed").selectOption("0.5");
+  expect(await video.evaluate((element: HTMLVideoElement) => element.playbackRate)).toBe(0.5);
+
+  // The coach takes the time from the player; the saved note then seeks the video.
+  await video.evaluate((element: HTMLVideoElement) => { element.currentTime = 2.5; });
+  await page.getByLabel("Feedback").fill("Good depth.");
+  await page.getByRole("button", { name: "Use current time" }).click();
+  await expect(page.getByLabel("Time", { exact: true })).toHaveValue("0:02.5");
+  await page.getByLabel("Annotation", { exact: true }).fill("Keep your heels down.");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Go to note at 0:02.5" })).toBeVisible();
+  await page.getByRole("button", { name: "Submit review" }).click();
+  const note = page.getByRole("button", { name: "0:02.5", exact: true });
+  await expect(note).toBeVisible();
+  expect(postedTime).toBe(2.5);
+  for (const target of [note, page.getByRole("button", { name: "Go to note at 0:02.5" })]) {
+    await video.evaluate((element: HTMLVideoElement) => { element.currentTime = 6; });
+    await target.click();
+    expect(await video.evaluate((element: HTMLVideoElement) => element.currentTime)).toBeCloseTo(2.5);
+    await expect(video).toBeInViewport({ ratio: 0.9 });
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath("reviewed.png"), fullPage: true });
   expect(pageErrors).toEqual([]);
 });

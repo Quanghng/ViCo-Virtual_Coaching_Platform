@@ -942,7 +942,7 @@ Iterations 1-5 and PLAN.md Phases 1-10a are complete: the pipeline is verified a
 real Amazon S3, SNS and CloudFront. The priority is now a public launch as soon as possible with
 a finished product (decided 2026-12-22). The application works end to end in local development, so
 the current priority is the design of the whole interface (decided 2026-12-29): PLAN.md Phases
-D1-D3. D1 is done (`frontend/DESIGN.md`, tokens, shared components, role-based navigation); D2 is next. They change only the presentation layer in `frontend/`, not the
+D1-D3. D1 is done (`frontend/DESIGN.md`, tokens, shared components, role-based navigation); D2 is done (review workspace, timeline, list and upload; `docs/phase-D2-notes.md`); D3 is next. They change only the presentation layer in `frontend/`, not the
 boundaries, API contracts or data hooks described here. After that: Phases 10b-15 in order.
 Checkpoint 10 (domain, server and AWS resources, done by a human with `docs/deploy.md`) can be done
 during the design phases and must be finished before 10b. Work that doesn't serve the launch waits until after it.
@@ -1165,8 +1165,8 @@ Scope and acceptance checks for Iterations 6 and 7 are in `PLAN.md`.
 * [x] Design direction, tokens, shared components and role-based navigation (Phase D1; see `frontend/DESIGN.md`).
 * [x] Roles renamed to `MEMBER` and `COACH` in the database, API, code and interface (before D2; `test_role_rename_migration.py`).
 * [x] Verified coach badge, separate from approval (before D2; migration `b6e2d9a4c1f8`, PostgreSQL API tests in `test_submissions.py`).
-* [ ] Core journey design: submission list, upload, review workspace, chat (Phase D2; current priority).
-* [ ] Landing page, onboarding, remaining screens and accessibility (Phase D3).
+* [x] Core journey design: submission list, upload, review workspace, chat (Phase D2; see `docs/phase-D2-notes.md`).
+* [ ] Landing page, onboarding, remaining screens and accessibility (Phase D3; current priority).
 * [ ] Live verification and private pilot (Phase 10b).
 
 ---
