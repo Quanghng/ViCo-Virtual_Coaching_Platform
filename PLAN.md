@@ -440,6 +440,20 @@ Decided 2026-12-29. ViCo leans toward a social network: a member can post a clip
 - Decided 2026-12-29: a clip stays public after a coach claims and reviews it, and its member can make it private (or public again) at any time. A coach can give back a clip they claimed and have not reviewed. Both are done.
 - The feedback and the chat are not public. Deleting a submission is Phase 13.
 
+### Profiles (design approved 2026-12-30, not built)
+
+Mockup: https://claude.ai/artifact/E2qq2N2VF6oRdtvZ11xhxH. The badminton colours it uses are already applied to the whole app.
+
+- **Backend:** `GET /api/v1/people/{id}` for signed-in users: name, role, joined date, the member's level and goals or the coach's specialization, bio and badge, and the numbers. Never the email. Unknown, inactive and admin accounts return 404. `GET /api/v1/feed` gains a filter for one person's clips: posted by a member, or reviewed by a coach.
+- **Numbers:** left out until the first review. A coach can turn "reviews given" and "people helped" off (new column, on by default); the API then leaves them out, not only the page.
+- **Own profile:** also lists the clips the member made private, marked as private. Clips sent straight to a coach stay under Submissions.
+- **Editing:** members edit name, level and goals (columns exist); the coach form gains the numbers setting.
+- **Links:** names in the feed and on submissions lead to `/people/[id]`. "Send a clip" opens the new submission form with that coach selected, and shows only for approved coaches.
+- **Reporting:** a person or a clip, with a reason and optional details (new table, rate limited), and a list for administrators.
+- **Not in this version:** blocking (still required before the public launch, see Part 2), comments, votes, follows, photos and public reviews. Decided for later: the member chooses per clip whether a review is public and the coach is told before writing; everyone signed in can comment, with coaches' comments labelled.
+
+**Order:** 1. profile page, numbers and links; 2. editing; 3. reporting. Each comes with its migration and tests.
+
 ## Phase 10b — Live and private pilot (after Checkpoint 10 and Phase D3)
 
 **Scope**

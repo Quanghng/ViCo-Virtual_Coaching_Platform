@@ -20,8 +20,8 @@ const paths = [
   {
     title: "I give feedback",
     role: "coach",
-    look: "cobalt",
-    button: "secondary",
+    look: "banner",
+    button: "highlight",
     action: "Sign up to coach",
     steps: [
       ["Say what you coach", "Your profile is what members read when they choose. We approve each coach before they appear."],
@@ -36,7 +36,7 @@ export default function LandingPage() {
     <main>
       <SignedInRedirect />
 
-      <section className="cobalt">
+      <section className="banner">
         <div className="mx-auto grid w-full max-w-screen-2xl items-end gap-8 px-4 pt-10 sm:px-8 sm:pt-14 xl:grid-cols-[minmax(0,1fr)_26rem]">
           <h1 className="text-display font-black">Show your move</h1>
           <div>
@@ -44,8 +44,8 @@ export default function LandingPage() {
               Film a short clip, send it to a coach you choose, and get notes on the exact second they are about.
             </p>
             <div className="mt-6 grid grid-cols-2 gap-3 sm:flex">
-              <Link href="/profile?signup=member" className={buttonClass("secondary", "min-h-13")}>I want feedback</Link>
-              <Link href="/profile?signup=coach" className={buttonClass("secondary", "min-h-13")}>I give feedback</Link>
+              <Link href="/profile?signup=member" className={buttonClass("highlight", "min-h-13")}>I want feedback</Link>
+              <Link href="/profile?signup=coach" className={buttonClass("highlight", "min-h-13")}>I give feedback</Link>
             </div>
           </div>
         </div>

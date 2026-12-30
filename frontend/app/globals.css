@@ -4,33 +4,35 @@
 :root {
   color-scheme: light dark;
   --background: #ffffff;
-  --foreground: #10131c;
-  --muted: #5a606e;
-  --panel: #eef0f4;
-  --line: #c3c8d2;
-  --control: #7d8494;
-  --accent: #1f3bff;
-  --accent-hover: #1730d6;
+  --foreground: #0d1f18;
+  --muted: #53635b;
+  --panel: #eef3f0;
+  --line: #c1cec7;
+  --control: #72837a;
+  --accent: #00704a;
+  --accent-hover: #005a3b;
   --on-accent: #ffffff;
-  --selected: #e6eaff;
+  --selected: #d3ecdf;
   --danger: #b3261e;
-  /* Drawings on a clip: the same in both themes, readable on any picture. */
+  /* Shuttlecock yellow, for drawings and buttons on a clip or a banner: the same in both themes, readable on any picture. */
   --mark: #ffd60a;
-  --mark-edge: #10131c;
+  --mark-edge: #06281d;
+  /* Large areas of court green: the same in both themes, always with white text. */
+  --banner: #00704a;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #14161c;
-    --foreground: #f3f5fa;
-    --muted: #a9b0c0;
-    --panel: #242834;
-    --line: #485064;
-    --control: #7a839b;
-    --accent: #8c9cff;
-    --accent-hover: #a5b2ff;
-    --on-accent: #10131c;
-    --selected: #2a3260;
+    --background: #0f1714;
+    --foreground: #f1f7f3;
+    --muted: #a7b7af;
+    --panel: #1d2a24;
+    --line: #3f5249;
+    --control: #74897e;
+    --accent: #5cd0a0;
+    --accent-hover: #7be0b5;
+    --on-accent: #06281d;
+    --selected: #1c4635;
     --danger: #ff9b92;
   }
 }
@@ -114,10 +116,10 @@
   font-size: 1rem;
 }
 
-/* Large cobalt areas: landing page, sign-in, empty screens. The focus ring turns light to stay visible. */
-@utility cobalt {
-  background: var(--accent);
-  color: var(--on-accent);
+/* Large colour areas: landing page, sign-in, empty screens. The focus ring turns white to stay visible. */
+@utility banner {
+  background: var(--banner);
+  color: #ffffff;
 
   & :focus-visible {
     outline-color: currentColor;

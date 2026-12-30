@@ -54,7 +54,7 @@ export function AuthForm({ signup, checking }: { signup: string | null; checking
 
   return (
     <main className="grid flex-1 content-start lg:grid-cols-2 lg:content-stretch">
-      <div className="cobalt flex flex-col justify-between gap-8 px-4 pt-8 sm:px-8 lg:pt-24">
+      <div className="banner flex flex-col justify-between gap-8 px-4 pt-8 sm:px-8 lg:pt-24">
         <div className="mx-auto w-full max-w-md lg:mx-0 lg:max-w-xl">
           <h1 className="lg:text-6xl">{mode === "signin" ? "Welcome back" : "Create your account"}</h1>
           <p className="mt-3 text-lg">

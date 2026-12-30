@@ -23,7 +23,7 @@ function Poster({ item, onPlay }: { item: FeedItem; onPlay: () => void }) {
     <button type="button" aria-label={`Play ${item.title}`} onClick={onPlay} className="group relative -mx-4 block aspect-video w-[calc(100%+2rem)] cursor-pointer overflow-hidden bg-black sm:mx-0 sm:w-full sm:rounded-xl">
       {/* eslint-disable-next-line @next/next/no-img-element -- a signed URL that expires must not go through the image optimizer */}
       {item.thumbnail_url && <img src={item.thumbnail_url} alt="" className="size-full object-contain" />}
-      <span className="absolute bottom-4 left-4 grid size-16 place-items-center rounded-full bg-accent text-on-accent transition-colors group-hover:bg-accent-hover">
+      <span className="absolute bottom-4 left-4 grid size-16 place-items-center rounded-full bg-mark text-mark-edge transition-colors group-hover:bg-white">
         <Play size={28} aria-hidden="true" fill="currentColor" />
       </span>
       {item.duration_seconds !== null && <span className="absolute right-4 bottom-4 rounded-lg bg-black px-2 py-1 text-sm font-semibold text-white">{formatTime(item.duration_seconds)}</span>}

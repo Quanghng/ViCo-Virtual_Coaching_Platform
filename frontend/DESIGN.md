@@ -5,9 +5,9 @@ Chosen 2026-12-29 (direction C in `docs/phase-D1-notes.md`). Values live in `app
 ## Who and what
 People film themselves doing something and ask a coach for feedback. Badminton comes first, then gym, other sports, maybe yoga or cooking. The one thing every clip shares is **time**, so time is the visual motif: the ruler under the video, and notes tied to a moment.
 
-- **Mood:** premium and minimal, with some athletic energy. The energy comes from wide bold headings and cobalt, not decoration.
-- **Neutral:** no motif, icon or wording from one category. Say "clip", "note", "review"; never "set", "rep" or "rally". Sample content uses badminton.
-- **Later:** a category may change the accent colour, pictures and example text. Layout and components stay the same.
+- **Mood:** premium and minimal, with some athletic energy. The energy comes from wide bold headings, court green and shuttlecock yellow, not decoration.
+- **Neutral:** colours and pictures come from badminton, the first category (decided 2026-12-30). Layout, icons and wording belong to no category. Say "clip", "note", "review"; never "set", "rep" or "rally". Sample content uses badminton.
+- **Later:** another category may change the accent colour, pictures and example text. Layout and components stay the same.
 
 ## Colour
 Use the Tailwind names (`bg-panel`, `text-muted`), never a hex value or a `gray-*` class.
@@ -21,10 +21,11 @@ Use the Tailwind names (`bg-panel`, `text-muted`), never a hex value or a `gray-
 | `accent`, `accent-hover`, `on-accent` | Primary action, current place, timeline marker |
 | `selected` | Selected note, own messages |
 | `danger` | Errors and failures only |
-| `mark`, `mark-edge` | Drawings on a clip: yellow with a dark edge, the same in both themes |
+| `mark`, `mark-edge` | Yellow with a dark edge, the same in both themes: drawings and the play button on a clip, `highlight` buttons on a `banner` |
+| `banner` | Large areas of court green with white text, the same in both themes |
 
 - Both themes follow the system setting. **Light is the main theme**: landing page and screenshots use it.
-- Working screens stay white and calm. Large cobalt areas are for the landing page, sign-in and empty screens.
+- Working screens stay white and calm. `banner` areas are for the landing page, sign-in and empty screens.
 - Never signal with colour alone: a status has an icon and a label.
 
 ## Type
@@ -36,19 +37,19 @@ Archivo for everything. `h1` and `h2` are styled globally (bold, 125% width), so
 - Page gutter 16px on phones, 32px from `sm`. Tailwind's spacing scale, no custom values.
 
 ## Components (`components/`)
-- `Button`: one `primary` per form or view, `secondary` for the rest, `icon` with an `aria-label`. At least 44px high.
+- `Button`: one `primary` per form or view, `highlight` in its place on a `banner`, `secondary` for the rest, `icon` with an `aria-label`. At least 44px high.
 - `StatusBadge`: every submission status.
 - `VerifiedBadge`: icon and the word "Verified", next to the name of a coach an admin has verified. Inside a native `<select>` it is plain text ("Tia - Verified - Squats"), with the real badge under the field once chosen. Unverified coaches get no mark; only the coach's own Account page says "Not verified".
 - `Message`: `error` is announced to screen readers; `empty` says what is missing and, where possible, what to do.
 - `SiteNav`: links per role.
 - `Notifications`: the bell, its list and the toast. An unread entry has a dot, bold text and a `selected` icon circle. One toast at a time, for six seconds, held while pointed at or focused; never for the submission that is already open. New kinds go in its `kinds` map: one Lucide icon and one short sentence with the person's name.
 - `Pager`: previous and next page of a list.
-- `Timeline` (submission page): a marker per note under the video. Overlapping labels move down a row. The note being played is cobalt on the ruler and `selected` in the list.
+- `Timeline` (submission page): a marker per note under the video. Overlapping labels move down a row. The note being played is `accent` on the ruler and `selected` in the list.
 - `ClipDrawing` (submission page): the text (three lines at most) and drawing of the current note, over the video for two seconds of playback or while paused there. The text is hidden while that note is being edited. `DrawingBoard` is its editor; the tools sit under the video and replace its controls. Going to a note pauses the clip.
 - `ChatPanel` (submission page): a side bar at the right edge, a round button on phones, opens the chat in a window over the page. On wide screens the window covers the review, never the clip. A dot marks messages not seen in this browser.
 - Notes are written right under the video (`NoteEditor`), opened by "Add note" and "Draw" next to the speed menu, so the clip stays in sight on a phone.
 - Times read `0:02.5`, always through `formatTime`.
-- `field` and `card` are CSS utilities for native inputs and boxes. `cobalt` is a large accent area with a light focus ring, `ruler` the decorative time ruler, and `buttonClass` styles a link as a button.
+- `field` and `card` are CSS utilities for native inputs and boxes. `banner` is a large court green area with a light focus ring, `ruler` the decorative time ruler, and `buttonClass` styles a link as a button.
 - `ExampleClip` (landing page): a drawn figure stands in for a clip until there is real footage. It moves only when someone plays or drags it.
 
 Add a shared component only when a second screen needs it.

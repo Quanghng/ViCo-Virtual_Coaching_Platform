@@ -69,13 +69,13 @@ export function ExampleClip() {
 
   return (
     <section aria-label="Example clip with notes">
-      <div className="cobalt -mt-px overflow-hidden">
+      <div className="banner -mt-px overflow-hidden">
         <div className="mx-auto w-full max-w-screen-2xl px-12 pt-10 sm:px-24">
           <Figures time={time} width={640} ghosts={6} className="md:hidden" />
           <Figures time={time} width={1500} ghosts={13} className="hidden md:block" />
           <div className="relative">
             <div aria-hidden="true" className="ruler" />
-            <div aria-hidden="true" className="absolute bottom-0 h-11 w-1 -translate-x-1/2 bg-on-accent" style={{ left: left(time) }} />
+            <div aria-hidden="true" className="absolute bottom-0 h-11 w-1 -translate-x-1/2 bg-mark" style={{ left: left(time) }} />
             <input
               type="range"
               aria-label="Position in the example clip"
