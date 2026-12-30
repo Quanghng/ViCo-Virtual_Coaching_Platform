@@ -1,8 +1,8 @@
 import uuid
 from typing import TYPE_CHECKING
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, Text
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy import CheckConstraint, ForeignKey, Index, Text, text
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin
@@ -52,5 +52,9 @@ class ReviewAnnotation(Base, TimestampMixin):
     )
     timestamp_seconds: Mapped[float] = mapped_column(nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
+    # Drawn over the frame at timestamp_seconds; the format is AnnotationShape in schemas/review.py.
+    shapes: Mapped[list[dict[str, object]]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'[]'::jsonb")
+    )
 
     review: Mapped[Review] = relationship(back_populates="annotations")

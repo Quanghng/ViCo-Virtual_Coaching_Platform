@@ -95,6 +95,9 @@ def test_protected_routes_reject_anonymous_and_garbage_tokens(api, method, path)
         ("PUT", "/api/v1/coaches/me", (UserRole.MEMBER, UserRole.ADMIN)),
         ("POST", "/api/v1/submissions", (UserRole.COACH, UserRole.ADMIN)),
         ("POST", "/api/v1/media/request-upload", (UserRole.COACH,)),
+        ("PATCH", "/api/v1/submissions/{submission_id}", (UserRole.COACH, UserRole.ADMIN)),
+        ("POST", "/api/v1/feed/{submission_id}/claim", (UserRole.MEMBER, UserRole.ADMIN)),
+        ("DELETE", "/api/v1/feed/{submission_id}/claim", (UserRole.MEMBER, UserRole.ADMIN)),
     ],
 )
 def test_role_gates_return_403(api, method, path, denied):

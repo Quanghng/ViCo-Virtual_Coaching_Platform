@@ -3,15 +3,15 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { ArrowLeft, ArrowRight, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 
 import { Button } from "@/components/Button";
 import { Message } from "@/components/Message";
+import { Pager } from "@/components/Pager";
 import { StatusBadge } from "@/components/StatusBadge";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import type { SubmissionStatus } from "@/lib/api/types";
 import { useCurrentUser } from "@/lib/hooks/useCurrentUser";
-import { useRealtimeEvents } from "@/lib/hooks/useRealtimeEvents";
 import { SUBMISSION_PAGE_SIZE, submissionErrorMessage, submissionStatusLabels, useCreateSubmission, useSubmissions } from "@/lib/hooks/useSubmissions";
 import { coachErrorMessage, useCoaches } from "@/lib/hooks/useCoaches";
 
@@ -21,19 +21,20 @@ export function SubmissionList() {
   const [status, setStatus] = useState<SubmissionStatus | "">("");
   const [offset, setOffset] = useState(0);
   const [title, setTitle] = useState("");
+  const [toFeed, setToFeed] = useState(false);
   const [coachId, setCoachId] = useState("");
   const submissions = useSubmissions(userId, status, offset);
   const create = useCreateSubmission(userId);
   const coaches = useCoaches(user.data?.role === "MEMBER" ? userId : undefined);
   const coach = coaches.data?.find((t) => t.id === coachId);
-  useRealtimeEvents(!!userId);
+  const canCreate = !!title.trim() && (toFeed || !!coach);
   const router = useRouter();
 
   async function handleCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (create.isPending || !title.trim() || !coach) return;
+    if (create.isPending || !canCreate) return;
     try {
-      const submission = await create.mutateAsync({ title: title.trim(), coach_id: coach.id });
+      const submission = await create.mutateAsync({ title: title.trim(), coach_id: toFeed ? null : coach!.id });
       router.push(`/submissions/${submission.id}`);
     } catch {
       return;
@@ -68,7 +69,7 @@ export function SubmissionList() {
           {submissions.isError && <Message tone="error" className="py-4">{submissionErrorMessage(submissions.error)}</Message>}
           {!submissions.isError && submissions.data?.length === 0 && (
             <Message tone="empty">
-              {status ? "No submissions with this status." : offset > 0 ? "No more submissions." : isMember ? "No submissions yet. Give your clip a title and choose a coach to start." : "No submissions yet. Clips sent for review appear here."}
+              {status ? "No submissions with this status." : offset > 0 ? "No more submissions." : isMember ? "No submissions yet. Give your clip a title and choose who gets it to start." : "No submissions yet. Clips sent for review appear here."}
             </Message>
           )}
           {!submissions.isError && !!submissions.data?.length && (
@@ -78,7 +79,7 @@ export function SubmissionList() {
                   <Link href={`/submissions/${submission.id}`} className="grid min-w-0 gap-x-6 gap-y-3 py-4 transition-colors hover:bg-panel sm:grid-cols-[minmax(0,1fr)_auto] sm:px-3">
                     <div className="min-w-0">
                       <p className="wrap-break-word text-lg font-semibold">{submission.title}</p>
-                      <p className="mt-0.5 wrap-break-word text-sm text-muted">{user.data.role === "COACH" ? `From ${submission.member_name ?? "Unnamed member"}` : `To ${submission.coach_name ?? "Unnamed coach"}`}</p>
+                      <p className="mt-0.5 wrap-break-word text-sm text-muted">{user.data.role === "COACH" ? `From ${submission.member_name ?? "Unnamed member"}` : !submission.coach_id ? (submission.is_public ? "To the feed" : "Private, no coach yet") : `To ${submission.coach_name ?? "Unnamed coach"}`}</p>
                     </div>
                     <div className="flex items-center justify-between gap-4 sm:flex-col sm:items-end sm:gap-0.5">
                       <p className="flex"><StatusBadge status={submission.status} /></p>
@@ -89,11 +90,7 @@ export function SubmissionList() {
               ))}
             </ul>
           )}
-          {(offset > 0 || submissions.data?.length === SUBMISSION_PAGE_SIZE) && <nav aria-label="Submission pages" className="mt-4 flex items-center justify-end gap-3">
-            <Button variant="icon" aria-label="Previous page" title="Previous page" disabled={offset === 0 || submissions.isFetching} onClick={() => setOffset(Math.max(0, offset - SUBMISSION_PAGE_SIZE))}><ArrowLeft size={18} aria-hidden="true" /></Button>
-            <span className="text-sm">Page {offset / SUBMISSION_PAGE_SIZE + 1}</span>
-            <Button variant="icon" aria-label="Next page" title="Next page" disabled={submissions.isFetching || submissions.isError || submissions.data?.length !== SUBMISSION_PAGE_SIZE} onClick={() => setOffset(offset + SUBMISSION_PAGE_SIZE)}><ArrowRight size={18} aria-hidden="true" /></Button>
-          </nav>}
+          <Pager label="Submission pages" offset={offset} pageSize={SUBMISSION_PAGE_SIZE} count={submissions.isError ? undefined : submissions.data?.length} busy={submissions.isFetching} onChange={setOffset} />
         </section>
 
         {isMember && (
@@ -104,20 +101,29 @@ export function SubmissionList() {
                 <label htmlFor="submission-title" className="mb-1 block text-sm font-medium">Title</label>
                 <input id="submission-title" required maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} disabled={create.isPending} className="w-full field" />
               </div>
-              <div className="min-w-0">
-                <label htmlFor="coach" className="mb-1 block text-sm font-medium">Coach</label>
-                <select id="coach" required value={coach ? coachId : ""} onChange={(event) => setCoachId(event.target.value)} disabled={create.isPending || !coaches.data?.length} className="w-full field">
-                  <option value="">{coaches.isPending ? "Loading coaches..." : "Choose a coach"}</option>
-                  {coaches.data?.map((t) => <option key={t.id} value={t.id}>{[t.full_name ?? "Unnamed coach", t.is_verified && "Verified", t.specialization].filter(Boolean).join(" - ")}</option>)}
-                </select>
-                {coaches.isError && <Message tone="error" className="mt-1 text-sm">{coachErrorMessage(coaches.error)}</Message>}
-                {coaches.data?.length === 0 && <p className="mt-1 text-sm text-muted">No coaches are available yet.</p>}
-                {/* Names and specializations are free text, so only this badge proves the option's "Verified". */}
-                {coach?.is_verified && <p className="mt-2"><VerifiedBadge /></p>}
-                {coach?.bio && <p className="mt-2 whitespace-pre-wrap wrap-break-word text-sm text-muted">{coach.bio}</p>}
-              </div>
+              <fieldset disabled={create.isPending}>
+                <legend className="mb-1 text-sm font-medium">Who gets it</legend>
+                <label className="flex min-h-11 items-center gap-3"><input type="radio" name="destination" className="size-5 accent-accent" checked={!toFeed} onChange={() => setToFeed(false)} />One coach I choose</label>
+                <label className="flex min-h-11 items-center gap-3"><input type="radio" name="destination" className="size-5 accent-accent" checked={toFeed} onChange={() => setToFeed(true)} />The feed</label>
+              </fieldset>
+              {toFeed ? (
+                <p className="text-sm text-muted">Everyone signed in to ViCo can watch the clip and see your name, also after a coach reviews it. You can make it private at any time. The feedback and the chat stay between you, your coach and the administrators.</p>
+              ) : (
+                <div className="min-w-0">
+                  <label htmlFor="coach" className="mb-1 block text-sm font-medium">Coach</label>
+                  <select id="coach" required value={coach ? coachId : ""} onChange={(event) => setCoachId(event.target.value)} disabled={create.isPending || !coaches.data?.length} className="w-full field">
+                    <option value="">{coaches.isPending ? "Loading coaches..." : "Choose a coach"}</option>
+                    {coaches.data?.map((t) => <option key={t.id} value={t.id}>{[t.full_name ?? "Unnamed coach", t.is_verified && "Verified", t.specialization].filter(Boolean).join(" - ")}</option>)}
+                  </select>
+                  {coaches.isError && <Message tone="error" className="mt-1 text-sm">{coachErrorMessage(coaches.error)}</Message>}
+                  {coaches.data?.length === 0 && <p className="mt-1 text-sm text-muted">No coaches are available yet.</p>}
+                  {/* Names and specializations are free text, so only this badge proves the option's "Verified". */}
+                  {coach?.is_verified && <p className="mt-2"><VerifiedBadge /></p>}
+                  {coach?.bio && <p className="mt-2 whitespace-pre-wrap wrap-break-word text-sm text-muted">{coach.bio}</p>}
+                </div>
+              )}
               {create.isError && <Message tone="error" className="text-sm">{submissionErrorMessage(create.error)}</Message>}
-              <Button variant="primary" type="submit" disabled={create.isPending || !title.trim() || !coach} className="justify-self-start">
+              <Button variant="primary" type="submit" disabled={create.isPending || !canCreate} className="justify-self-start">
                 {create.isPending ? "Creating..." : "Create submission"}
               </Button>
               <p className="text-sm text-muted">You add the clip in the next step.</p>

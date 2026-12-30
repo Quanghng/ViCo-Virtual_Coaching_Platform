@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
-import type { Submission } from "../lib/api/types";
+import type { AnnotationShape, Submission } from "../lib/api/types";
 
 const coachId = "11111111-1111-1111-1111-111111111111";
 const memberId = "22222222-2222-2222-2222-222222222222";
@@ -21,7 +21,7 @@ test.afterAll(async () => {
 test("member creates, uploads directly, and recovers persisted status on reload", async ({ page }, testInfo) => {
   const submission: Submission = {
     id: submissionId, member_id: memberId, coach_id: coachId, member_name: "Cleo Member", coach_name: "Tia Coach", coach_is_verified: true, conversation_id: "conversation",
-    title: "Squat technique", status: "DRAFT", media_asset: null,
+    title: "Squat technique", is_public: null, status: "DRAFT", media_asset: null,
     created_at: "2026-09-08T12:00:00Z", updated_at: "2026-09-08T12:00:00Z",
   };
   let created = false;
@@ -116,6 +116,8 @@ test("plays private HLS, seeks, and renews access without replacing the video", 
   let redirects = 0;
   let storageReads = 0;
   let postedTime: number | undefined;
+  let postedShapes: AnnotationShape[] = [];
+  let savedNotes: string[] = [];
   const mediaCredentials: (string | undefined)[] = [];
   const pageErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
@@ -147,10 +149,16 @@ test("plays private HLS, seeks, and renews access without replacing the video", 
       media_asset: { id: "asset", status: "READY", original_filename: "test-pattern.mp4", mime_type: "video/mp4", size_bytes: segment.length },
     } });
     if (url.pathname === "/api/v1/conversations/conversation/messages") return route.fulfill({ json: [] });
+    if (url.pathname === `/api/v1/reviews/${submissionId}` && route.request().method() === "PUT") {
+      const { annotations, ...input } = route.request().postDataJSON();
+      savedNotes = annotations.map((note: { content: string }) => note.content);
+      return route.fulfill({ json: { ...input, id: "review", submission_id: submissionId, coach_id: coachId, created_at: "2026-09-08T12:00:00Z", updated_at: "2026-09-08T12:00:00Z", annotations: annotations.map((note: object, index: number) => ({ ...note, id: `note-${index}`, created_at: "2026-09-08T12:00:00Z" })) }, headers: { "access-control-allow-origin": "*" } });
+    }
     if (url.pathname === `/api/v1/reviews/${submissionId}`) return route.fulfill({ status: 404, json: { detail: "Review not found" } });
     if (url.pathname === "/api/v1/reviews") {
       const { annotations, ...input } = route.request().postDataJSON();
       postedTime = annotations[0].timestamp_seconds;
+      postedShapes = annotations[0].shapes;
       return route.fulfill({ status: 201, json: { ...input, id: "review", coach_id: coachId, created_at: "2026-09-08T12:00:00Z", updated_at: "2026-09-08T12:00:00Z", annotations: [{ ...annotations[0], id: "note", created_at: "2026-09-08T12:00:00Z" }] } });
     }
     if (url.pathname === "/api/v1/media/asset/play") {
@@ -197,25 +205,108 @@ test("plays private HLS, seeks, and renews access without replacing the video", 
   await page.getByLabel("Speed").selectOption("0.5");
   expect(await video.evaluate((element: HTMLVideoElement) => element.playbackRate)).toBe(0.5);
 
+  await video.evaluate((element: HTMLVideoElement) => { element.currentTime = 1; });
+  await page.getByRole("button", { name: "Forward 5 seconds" }).click();
+  expect(await video.evaluate((element: HTMLVideoElement) => element.currentTime)).toBeCloseTo(6);
+  await page.getByRole("button", { name: "Back 5 seconds" }).click();
+  expect(await video.evaluate((element: HTMLVideoElement) => element.currentTime)).toBeCloseTo(1);
+
   // The coach takes the time from the player; the saved note then seeks the video.
   await video.evaluate((element: HTMLVideoElement) => { element.currentTime = 2.5; });
   await page.getByLabel("Feedback").fill("Good depth.");
-  await page.getByRole("button", { name: "Use current time" }).click();
+  await page.getByRole("button", { name: "Add note" }).click();
   await expect(page.getByLabel("Time", { exact: true })).toHaveValue("0:02.5");
   await page.getByLabel("Annotation", { exact: true }).fill("Keep your heels down.");
-  await page.getByRole("button", { name: "Add", exact: true }).click();
+  // The clip stays in sight while writing, also on a phone.
+  await expect(video).toBeInViewport({ ratio: 0.9 });
+  await page.screenshot({ path: testInfo.outputPath("note.png") });
+
+  // Every tool, drawn on the paused frame. Points are fractions of the frame.
+  await page.getByRole("button", { name: "Draw on this note" }).click();
+  await expect(page.getByRole("button", { name: "Submit review" })).toBeDisabled();
+  await expect(video).not.toHaveAttribute("controls");
+  const area = page.getByRole("img", { name: "Drawing area" });
+  const drag = async (...points: [number, number][]) => {
+    const box = (await area.boundingBox())!;
+    const [first, ...rest] = points.map(([x, y]) => [box.x + x * box.width, box.y + y * box.height] as const);
+    await page.mouse.move(...first);
+    await page.mouse.down();
+    for (const point of rest) await page.mouse.move(...point, { steps: 4 });
+    await page.mouse.up();
+  };
+  const choose = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await drag([0.1, 0.1], [0.3, 0.1]);
+  await choose("Arrow");
+  await drag([0.1, 0.3], [0.3, 0.2]);
+  await choose("Angle");
+  await drag([0.5, 0.2], [0.5, 0.6]);
+  await drag([0.5, 0.6], [0.7, 0.6]);
+  await choose("Circle");
+  await drag([0.85, 0.25], [0.9, 0.25]);
+  await choose("Rectangle");
+  await drag([0.1, 0.5], [0.25, 0.8]);
+  await choose("Freehand");
+  await drag([0.3, 0.8], [0.4, 0.7], [0.5, 0.8]);
+  await choose("Text");
+  await page.getByLabel("Text to place").fill("Heels");
+  await drag([0.8, 0.8]);
+  await choose("Line");
+  await drag([0, 0], [1, 1]);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(area.getByText("90°")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Forward 5 seconds" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Done" })).toBeInViewport();
+  await page.screenshot({ path: testInfo.outputPath("drawing-view.png") });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath("drawing.png"), fullPage: true });
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(video).toHaveAttribute("controls");
+  await expect(page.getByRole("img", { name: "Drawing on the clip: Heels" })).toBeVisible();
+  await page.getByRole("button", { name: "Done" }).click();
+  await page.screenshot({ path: testInfo.outputPath("editing.png") });
   await expect(page.getByRole("button", { name: "Go to note at 0:02.5" })).toBeVisible();
   await page.getByRole("button", { name: "Submit review" }).click();
   const note = page.getByRole("button", { name: "0:02.5", exact: true });
   await expect(note).toBeVisible();
   expect(postedTime).toBe(2.5);
+  expect(postedShapes.map((shape) => shape.tool)).toEqual(["line", "arrow", "angle", "circle", "rectangle", "freehand", "text"]);
+  const corners = postedShapes[2].points.flat();
+  [0.5, 0.2, 0.5, 0.6, 0.7, 0.6].forEach((value, index) => expect(corners[index]).toBeCloseTo(value, 1));
   for (const target of [note, page.getByRole("button", { name: "Go to note at 0:02.5" })]) {
     await video.evaluate((element: HTMLVideoElement) => { element.currentTime = 6; });
+    await expect(page.getByRole("img", { name: /Drawing on the clip/ })).toHaveCount(0);
+    await expect(page.getByRole("note")).toHaveCount(0);
     await target.click();
     expect(await video.evaluate((element: HTMLVideoElement) => element.currentTime)).toBeCloseTo(2.5);
+    await expect(page.getByRole("img", { name: "Drawing on the clip: Heels" })).toBeVisible();
+    await expect(page.getByRole("note")).toHaveText("Keep your heels down.");
     await expect(video).toBeInViewport({ ratio: 0.9 });
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath("reviewed.png"), fullPage: true });
+
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  expect(await video.evaluate((element: HTMLVideoElement) => element.paused)).toBe(true);
+
+  // Many notes scroll in their own list, so the save button stays on screen.
+  await page.getByRole("button", { name: "Edit review" }).click();
+  for (const time of [1, 3, 4, 5, 6]) {
+    await video.evaluate((element: HTMLVideoElement, seconds) => { element.currentTime = seconds; }, time);
+    await page.getByRole("button", { name: "Add note" }).click();
+    await page.getByLabel("Annotation", { exact: true }).fill(`Note ${time}`);
+    await page.getByRole("button", { name: "Done" }).click();
+  }
+  // Done saved them already.
+  await expect(page.getByText("Note saved.")).toBeVisible();
+  expect(savedNotes).toEqual(["Keep your heels down.", "Note 1", "Note 3", "Note 4", "Note 5", "Note 6"]);
+  const list = page.getByRole("list", { name: "Annotations" });
+  expect(await list.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+  for (const height of testInfo.project.name === "desktop" ? [900, 650] : [839]) {
+    await page.setViewportSize({ width: page.viewportSize()!.width, height });
+    await page.getByRole("heading", { name: "Review", exact: true }).evaluate((element) => window.scrollTo(0, element.getBoundingClientRect().top + window.scrollY - 141));
+    await expect(page.getByRole("button", { name: "Save changes" })).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: testInfo.outputPath(`many-notes-${height}.png`) });
+  }
   expect(pageErrors).toEqual([]);
 });

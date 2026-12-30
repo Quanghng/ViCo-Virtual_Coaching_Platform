@@ -5,7 +5,9 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.coach_profile import CoachProfile
+from app.models.notification import NotificationType
 from app.models.user import User, UserRole
+from app.services import notification_service
 
 
 class CoachNotFound(Exception):
@@ -83,12 +85,16 @@ async def _require_coach(db: AsyncSession, coach_id: uuid.UUID) -> None:
 
 async def approve(db: AsyncSession, coach_id: uuid.UUID) -> None:
     await _require_coach(db, coach_id)
+    is_new = not (await get_profile(db, coach_id)).is_approved
     await _save_profile(db, coach_id, is_approved=True)
+    if is_new:
+        await notification_service.add(db, coach_id, NotificationType.COACH_APPROVED)
 
 
 async def set_verified(db: AsyncSession, coach_id: uuid.UUID, verified: bool) -> None:
     """Only an approved coach can get the badge; removing it always works."""
     await _require_coach(db, coach_id)
+    is_new = verified and not (await get_profile(db, coach_id)).is_verified
     updated = await db.scalar(
         update(CoachProfile)
         .where(
@@ -100,3 +106,5 @@ async def set_verified(db: AsyncSession, coach_id: uuid.UUID, verified: bool) ->
     )
     if verified and updated is None:
         raise CoachNotApproved
+    if is_new:
+        await notification_service.add(db, coach_id, NotificationType.COACH_VERIFIED)

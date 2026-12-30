@@ -6,11 +6,10 @@ import { SubmissionDetail } from "@/app/submissions/_components/SubmissionDetail
 import type { Submission, User } from "@/lib/api/types";
 
 const mocks = vi.hoisted(() => ({
-  user: vi.fn(), list: vi.fn(), detail: vi.fn(), create: vi.fn(), push: vi.fn(), upload: vi.fn(), coaches: vi.fn(),
+  setPublic: vi.fn(), release: vi.fn(), user: vi.fn(), list: vi.fn(), detail: vi.fn(), create: vi.fn(), push: vi.fn(), upload: vi.fn(), coaches: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: mocks.push }) }));
 vi.mock("@/lib/hooks/useCurrentUser", () => ({ useCurrentUser: mocks.user }));
-vi.mock("@/lib/hooks/useRealtimeEvents", () => ({ useRealtimeEvents: vi.fn() }));
 vi.mock("@/lib/hooks/useReview", () => ({
   useReview: () => ({ isPending: false, isLoadingError: false, data: null }),
   useCreateReview: () => ({ mutate: vi.fn(), isPending: false, isError: false }),
@@ -26,6 +25,9 @@ vi.mock("@/lib/hooks/useSubmissions", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/hooks/useSubmissions")>(),
   useSubmissions: mocks.list, useSubmission: mocks.detail, useCreateSubmission: mocks.create,
 }));
+vi.mock("@/lib/hooks/useFeed", () => ({
+  useSetClipPublic: () => ({ mutate: mocks.setPublic }), useReleaseClip: () => ({ mutate: mocks.release }), releaseErrorMessage: () => "",
+}));
 vi.mock("@/lib/hooks/useCoaches", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/hooks/useCoaches")>(),
   useCoaches: mocks.coaches,
@@ -35,7 +37,7 @@ vi.mock("@/app/submissions/_components/MediaPlayer", () => ({ MediaPlayer: ({ as
 
 const submission: Submission = {
   id: "submission-id", member_id: "member", coach_id: "coach", member_name: "Cleo Member", coach_name: "Tia Coach", coach_is_verified: false, conversation_id: "conversation",
-  title: "Squat technique", status: "DRAFT", created_at: "2026-09-08T12:00:00Z", updated_at: "2026-09-08T12:00:00Z", media_asset: null,
+  title: "Squat technique", is_public: null, status: "DRAFT", created_at: "2026-09-08T12:00:00Z", updated_at: "2026-09-08T12:00:00Z", media_asset: null,
 };
 const create = vi.fn();
 
@@ -58,6 +60,55 @@ describe("submission screens", () => {
     fireEvent.submit(screen.getByRole("button", { name: "Create submission" }).closest("form")!);
     await waitFor(() => expect(mocks.push).toHaveBeenCalledWith("/submissions/submission-id"));
     expect(create).toHaveBeenCalledWith({ title: "Squat technique", coach_id: "coach" });
+  });
+
+  it("posts to the feed without a coach, and says who can watch", async () => {
+    render(<SubmissionList />);
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Smash" } });
+    fireEvent.click(screen.getByLabelText("The feed"));
+    expect(screen.queryByLabelText("Coach")).toBeNull();
+    expect(screen.getByText(/Everyone signed in to ViCo can watch/)).toBeTruthy();
+    fireEvent.submit(screen.getByRole("button", { name: "Create submission" }).closest("form")!);
+    await waitFor(() => expect(create).toHaveBeenCalledWith({ title: "Smash", coach_id: null }));
+  });
+
+  it("holds the review and the chat back until a coach picks the clip", () => {
+    const unclaimed = { ...submission, coach_id: null, coach_name: null, is_public: true, status: "READY", media_asset: { id: "asset", status: "READY" } } as Submission;
+    mocks.list.mockReturnValue({ data: [unclaimed], refetch: vi.fn() });
+    const list = render(<SubmissionList />);
+    expect(screen.getByText("To the feed")).toBeTruthy();
+    list.unmount();
+    mocks.detail.mockReturnValue({ data: unclaimed, refetch: vi.fn() });
+    render(<SubmissionDetail submissionId="submission-id" />);
+    expect(screen.getByTestId("player")).toBeTruthy();
+    expect(screen.getByText(/This clip is public/)).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Chat" })).toBeNull();
+  });
+
+  it("lets the member make a feed clip private, but not a clip sent to one coach", () => {
+    const direct = render(<SubmissionDetail submissionId="submission-id" />);
+    expect(screen.queryByRole("button", { name: /Make p/ })).toBeNull();
+    direct.unmount();
+    mocks.detail.mockReturnValue({ data: { ...submission, is_public: true, status: "REVIEWED" }, refetch: vi.fn() });
+    render(<SubmissionDetail submissionId="submission-id" />);
+    fireEvent.click(screen.getByRole("button", { name: "Make private" }));
+    expect(mocks.setPublic).toHaveBeenCalledWith(false);
+  });
+
+  it("lets a coach give a picked clip back after confirming, until it is reviewed", () => {
+    mocks.user.mockReturnValue({ data: { id: "coach", role: "COACH" } });
+    for (const other of [{ is_public: null, status: "READY" }, { is_public: true, status: "REVIEWED" }]) {
+      mocks.detail.mockReturnValue({ data: { ...submission, ...other }, refetch: vi.fn() });
+      const view = render(<SubmissionDetail submissionId="submission-id" />);
+      expect(screen.queryByRole("button", { name: "Give back" })).toBeNull();
+      view.unmount();
+    }
+    mocks.detail.mockReturnValue({ data: { ...submission, is_public: false, status: "READY" }, refetch: vi.fn() });
+    render(<SubmissionDetail submissionId="submission-id" />);
+    fireEvent.click(screen.getByRole("button", { name: "Give back" }));
+    expect(mocks.release).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Yes, give it back" }));
+    expect(mocks.release).toHaveBeenCalled();
   });
 
   it.each(["COACH", "ADMIN"])("hides member creation for %s", (role) => {

@@ -73,14 +73,19 @@ def database_url():
     return make_url(settings.DATABASE_URL).set(database=database)
 
 
+async def wipe(sessions):
+    async with sessions.begin() as db:
+        for table in reversed(Base.metadata.sorted_tables):
+            await db.execute(delete(table))
+
+
 @pytest.fixture
 async def submission_api(database_url, fake_redis):
     engine = create_async_engine(database_url)
     sessions = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
     try:
+        await wipe(sessions)
         async with sessions.begin() as db:
-            for table in reversed(Base.metadata.sorted_tables):
-                await db.execute(delete(table))
             users = {
                 name: User(
                     id=uuid.uuid4(),
@@ -126,6 +131,8 @@ async def submission_api(database_url, fake_redis):
             base_url="http://test",
         ) as client:
             yield client, sessions, users, storage
+        # Feed clips have no coach, which stops the next module's downgrade.
+        await wipe(sessions)
     finally:
         await engine.dispose()
 
@@ -561,10 +568,14 @@ async def test_assigned_coach_edits_review(submission_api):
     draft = await create_draft(client, users)
     path = f"/api/v1/reviews/{draft['id']}"
     coach = authorization(users["coach"])
+    shapes = [
+        {"tool": "angle", "points": [[0.1, 0.2], [0.5, 0.5], [1, 0]], "text": None},
+        {"tool": "text", "points": [[0.25, 0.75]], "text": "Hip"},
+    ]
     edit = {
         "feedback": "Edited",
         "annotations": [
-            {"timestamp_seconds": 9, "content": "New"},
+            {"timestamp_seconds": 9, "content": "New", "shapes": shapes},
             {"timestamp_seconds": 3, "content": "Moved"},
         ],
     }
@@ -605,6 +616,7 @@ async def test_assigned_coach_edits_review(submission_api):
     assert [(a["timestamp_seconds"], a["content"]) for a in seen["annotations"]] == [
         (3, "Moved"), (9, "New")
     ]
+    assert [a["shapes"] for a in seen["annotations"]] == [[], shapes]
     messages = (
         await client.get(
             f"/api/v1/conversations/{draft['conversation_id']}/messages", headers=coach
@@ -620,6 +632,18 @@ async def test_assigned_coach_edits_review(submission_api):
     assert [r.status_code for r in responses] == [200] * 5
     async with sessions() as db:
         assert await db.scalar(select(func.count()).select_from(ReviewAnnotation)) == 2
+
+    # Updates in a row share one chat line; one after a new message gets its own.
+    chat = f"/api/v1/conversations/{draft['conversation_id']}/messages"
+    assert [m["type"] for m in (await client.get(chat, headers=coach)).json()] == [
+        "REVIEW", "SYSTEM"
+    ]
+    assert (await client.post(chat, headers=coach, json={"content": "Hi"})).status_code == 201
+    assert (await client.put(path, headers=coach, json=edit)).status_code == 200
+    assert [m["type"] for m in (await client.get(chat, headers=coach)).json()] == [
+        "REVIEW", "SYSTEM", "TEXT", "SYSTEM"
+    ]
+    async with sessions() as db:
         submission = await db.get(Submission, uuid.UUID(draft["id"]))
         assert submission.status == SubmissionStatus.REVIEWED
 

@@ -14,6 +14,5 @@ class Conversation(Base, TimestampMixin):
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
     member_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
-    coach_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("users.id"), nullable=False
-    )
+    # NULL until a coach claims the clip from the feed.
+    coach_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))

@@ -14,6 +14,9 @@
   --on-accent: #ffffff;
   --selected: #e6eaff;
   --danger: #b3261e;
+  /* Drawings on a clip: the same in both themes, readable on any picture. */
+  --mark: #ffd60a;
+  --mark-edge: #10131c;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -44,6 +47,8 @@
   --color-on-accent: var(--on-accent);
   --color-selected: var(--selected);
   --color-danger: var(--danger);
+  --color-mark: var(--mark);
+  --color-mark-edge: var(--mark-edge);
   --font-sans: var(--font-archivo), Arial, sans-serif;
   /* The landing page headline only. */
   --text-display: clamp(3.25rem, 1.2rem + 9vw, 8.5rem);

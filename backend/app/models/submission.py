@@ -40,12 +40,13 @@ class Submission(Base, TimestampMixin):
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
     member_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
-    coach_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("users.id"), nullable=False
-    )
+    # NULL until a coach claims the clip from the feed.
+    coach_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     conversation_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("conversations.id"), nullable=False, unique=True
     )
+    # Whether a clip posted to the feed is shown there. NULL: sent to one coach, so never public.
+    is_public: Mapped[bool | None]
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     status: Mapped[SubmissionStatus] = mapped_column(
         SAEnum(SubmissionStatus, name="submission_status"),
@@ -56,7 +57,7 @@ class Submission(Base, TimestampMixin):
     member: Mapped["User"] = relationship(
         foreign_keys=[member_id], back_populates="member_submissions"
     )
-    coach: Mapped["User"] = relationship(
+    coach: Mapped["User | None"] = relationship(
         foreign_keys=[coach_id], back_populates="coach_submissions"
     )
     conversation: Mapped["Conversation"] = relationship()
@@ -73,9 +74,9 @@ class Submission(Base, TimestampMixin):
 
     @property
     def coach_name(self) -> str | None:
-        return self.coach.full_name
+        return self.coach.full_name if self.coach else None
 
     @property
     def coach_is_verified(self) -> bool:
         """Needs the coach's `coach_profile` eagerly loaded."""
-        return self.coach.is_verified_coach
+        return self.coach is not None and self.coach.is_verified_coach

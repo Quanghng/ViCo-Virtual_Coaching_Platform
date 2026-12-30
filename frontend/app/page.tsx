@@ -76,6 +76,7 @@ export default function LandingPage() {
         <h2 id="private" className="text-3xl sm:text-5xl">You decide who sees it</h2>
         <p className="mt-4 max-w-xl text-lg text-muted">
           A clip you send to a coach can be opened by you, that coach and the ViCo administrators. Nobody else.
+          A clip you post to the feed can be watched by everyone signed in to ViCo until you make it private.
         </p>
       </section>
     </main>

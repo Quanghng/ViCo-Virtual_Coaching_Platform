@@ -213,7 +213,7 @@ python -m venv .venv
 
 pip install -r requirements.txt
 alembic upgrade head              # apply database migrations
-uvicorn app.main:app --reload
+uvicorn app.main:app --reload --timeout-graceful-shutdown 2
 ```
 
 - API: http://localhost:8000
@@ -264,6 +264,7 @@ All endpoints are versioned under `/api/v1`:
 /api/v1/users           # current user, profile
 /api/v1/coaches        # coach discovery & profiles
 /api/v1/submissions     # member movement submissions
+/api/v1/feed            # public clips, claiming one and giving it back
 /api/v1/media           # presigned upload/playback URLs
 /api/v1/realtime        # SSE stream + single-use stream tickets
 /api/v1/reviews         # coach feedback & annotations
@@ -302,7 +303,9 @@ The initial backend submission workflow is available:
 
 1. As a member, `POST /api/v1/submissions` with `coach_id` and `title` to create a
     draft assigned to an active, approved coach (`GET /api/v1/coaches`). A dedicated conversation record is created
-    with it; chat is not implemented yet.
+    with it. `coach_id: null` posts the clip to the feed instead: every signed-in user can
+    watch it, also after a coach claims it with `POST /api/v1/feed/{id}/claim` (`DELETE` gives it
+    back). The member can hide it with `PATCH /api/v1/submissions/{id}` and `{"is_public": false}`.
 2. Include the returned submission ID as `submission_id` in
     `POST /api/v1/media/request-upload`. The owner's draft is atomically reserved for
     one source upload; repeat requests return `409`. Omitting the ID preserves the
@@ -360,7 +363,7 @@ DRAFT → PENDING → UPLOADED → TRANSCODING → READY → REVIEWED
 
 ### Secure playback
 
-Buckets remain private. To play media, the client requests access, FastAPI authenticates and authorizes the user (owner, assigned coach, or admin), then mints a **short-lived (5-minute) signed GET URL** — the API never proxies the media stream itself.
+Buckets remain private. To play media, the client requests access, FastAPI authenticates and authorizes the user (owner, assigned coach, admin, or anyone signed in while the clip is in the feed), then mints a **short-lived (5-minute) signed GET URL** — the API never proxies the media stream itself.
 
 `GET /api/v1/media/{asset_id}/play` requires a bearer access token and a `READY`
 asset. It returns `asset_id`, `playlist_url`, optional `thumbnail_url`,

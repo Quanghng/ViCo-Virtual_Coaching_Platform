@@ -35,7 +35,7 @@ it("refreshes submissions on stream open, media events and reconnection", async 
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ["submissions"] });
   invalidate.mockClear();
   act(() => stream.dispatchEvent(new MessageEvent("message_created")));
-  for (const key of ["messages", "reviews", "submissions"]) {
+  for (const key of ["messages", "reviews", "submissions", "notifications"]) {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: [key] });
   }
   invalidate.mockClear();

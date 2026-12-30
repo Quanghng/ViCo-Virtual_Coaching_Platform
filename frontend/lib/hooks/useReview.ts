@@ -61,6 +61,8 @@ export function useCreateReview(userId: string | undefined, submissionId: string
 export function useUpdateReview(userId: string | undefined, submissionId: string) {
   const queryClient = useQueryClient();
   return useMutation({
+    // One save at a time, or an older list of notes could arrive last and win.
+    scope: { id: `review-${submissionId}` },
     mutationFn: async (input: ReviewUpdate) => {
       const { data } = await apiClient.put<Review>(
         `/api/v1/reviews/${encodeURIComponent(submissionId)}`,

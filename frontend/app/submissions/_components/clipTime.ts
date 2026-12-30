@@ -20,7 +20,9 @@ export function currentNoteTime(times: number[], position: number): number | und
   return passed.length ? Math.max(...passed) : undefined;
 }
 
+/** Stops at the moment, so the frame and its drawing can be studied. */
 export function seekTo(video: HTMLVideoElement, seconds: number) {
+  video.pause();
   video.currentTime = seconds;
   // On a phone the notes are below the video, so bring it back into view.
   video.scrollIntoView({ block: "nearest" });

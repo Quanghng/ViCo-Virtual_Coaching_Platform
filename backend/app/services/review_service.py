@@ -6,10 +6,13 @@ from sqlalchemy.orm import selectinload
 
 from app.models.conversation import Conversation
 from app.models.message import Message, MessageType
+from app.models.notification import NotificationType
 from app.models.review import Review, ReviewAnnotation
 from app.models.submission import Submission, SubmissionStatus
 from app.models.user import User, UserRole
-from app.services import message_service, submission_service
+from app.services import message_service, notification_service, submission_service
+
+UPDATED_MESSAGE = "The review was updated."
 
 
 class ReviewNotFound(Exception):
@@ -29,6 +32,7 @@ def _build_annotations(annotations: list[dict[str, object]]) -> list[ReviewAnnot
         ReviewAnnotation(
             timestamp_seconds=float(annotation["timestamp_seconds"]),
             content=str(annotation["content"]),
+            shapes=annotation["shapes"],
         )
         for annotation in annotations
     ]
@@ -92,6 +96,13 @@ async def create_review(
         sender_id=coach.id,
         review_id=review.id,
     )
+    await notification_service.add(
+        db,
+        conversation.member_id,
+        NotificationType.REVIEW_SUBMITTED,
+        actor_id=coach.id,
+        submission_id=submission_id,
+    )
     return persisted_review, message
 
 
@@ -123,8 +134,28 @@ async def update_review(
     await db.refresh(review, ["feedback", "updated_at", "annotations"])
     conversation = await message_service.get_conversation_for_submission(db, submission_id)
     assert conversation is not None
+    # The page saves after every note: updates in a row are one chat line, not ten.
+    latest = await db.scalar(
+        select(Message)
+        .where(Message.conversation_id == conversation.id)
+        .order_by(Message.created_at.desc(), Message.id.desc())
+        .limit(1)
+    )
+    if (
+        latest is not None
+        and latest.type == MessageType.SYSTEM
+        and latest.content == UPDATED_MESSAGE
+    ):
+        await db.delete(latest)
     message = await message_service.add_message(
-        db, conversation, MessageType.SYSTEM, content="The review was updated."
+        db, conversation, MessageType.SYSTEM, content=UPDATED_MESSAGE
+    )
+    await notification_service.add(
+        db,
+        conversation.member_id,
+        NotificationType.REVIEW_UPDATED,
+        actor_id=coach.id,
+        submission_id=submission_id,
     )
     return review, message
 

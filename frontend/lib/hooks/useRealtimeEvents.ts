@@ -40,7 +40,7 @@ export function applyMediaUpdate(
 }
 
 /**
- * One EventSource per tab. A ticket is minted first because EventSource cannot
+ * One EventSource per mounted hook: `Notifications` holds the tab's. A ticket is minted first because EventSource cannot
  * send an Authorization header and the JWT must stay out of the URL.
  */
 export function useRealtimeEvents(enabled = true): { connected: boolean } {
@@ -80,6 +80,7 @@ export function useRealtimeEvents(enabled = true): { connected: boolean } {
           void queryClient.invalidateQueries({ queryKey: ["submissions"] });
           void queryClient.invalidateQueries({ queryKey: ["messages"] });
           void queryClient.invalidateQueries({ queryKey: ["reviews"] });
+          void queryClient.invalidateQueries({ queryKey: ["notifications"] });
         };
 
         source.addEventListener("media_updated", (event) => {
@@ -95,11 +96,12 @@ export function useRealtimeEvents(enabled = true): { connected: boolean } {
         });
 
         // Ids only: refetch, so content never rides the stream.
-        // Submitting or editing a review also writes a chat message.
+        // Every event about a submission also writes a chat message.
         source.addEventListener("message_created", () => {
           void queryClient.invalidateQueries({ queryKey: ["messages"] });
           void queryClient.invalidateQueries({ queryKey: ["reviews"] });
           void queryClient.invalidateQueries({ queryKey: ["submissions"] });
+          void queryClient.invalidateQueries({ queryKey: ["notifications"] });
         });
 
         source.onerror = () => {

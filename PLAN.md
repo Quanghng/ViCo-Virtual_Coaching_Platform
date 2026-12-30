@@ -3,7 +3,7 @@
 **Goal: open ViCo to the public as soon as possible, with a finished product.** Phases 1–7 built and
 verified the platform (`docs/ARCHITECTURE.md` §17, Iterations 1–5). Phases 8–15 are the launch path (Iterations 6–7).
 
-**Current priority (decided 2026-12-29): design and polish the whole interface, Phases D1–D3, before going live with Phase 10b.**
+**Current priority (decided 2026-12-29): the feed, then the rest of the interface design (Phase D3), before going live with Phase 10b.**
 
 Each phase is sized for **one `/goal` run** and **one review of about 10 minutes**.
 Run them in order: later phases use the test harness and health checks from earlier ones.
@@ -29,7 +29,9 @@ Run them in order: later phases use the test harness and health checks from earl
 - [x] Role rename — `MEMBER` and `COACH` everywhere, before D2 (done 2026-12-29)
 - [x] Verified coach badge — separate from approval, before D2 (done 2026-12-29)
 - [x] Phase D2 — Core journey design (done 2026-12-29)
-- [ ] Phase D3 — Remaining screens and final polish ← **current priority**
+- [x] Feed, part 1 — post, watch and claim (done 2026-12-29)
+- [ ] Feed, part 2 — reporting, hiding and blocking ← **current priority**
+- [ ] Phase D3 — Remaining screens and final polish
 - [ ] Phase 10b — Live and private pilot → **M1**
 - [ ] Phase 11 — Email: verification, password reset, "review ready"
 - [ ] Phase 12 — Upload recovery
@@ -433,8 +435,10 @@ Decided 2026-12-29. ViCo leans toward a social network: a member can post a clip
 - Every signed-in user can watch the clips in the feed.
 - One coach claims a feed clip and becomes its coach. Review, chat and timeline then work as they do now.
 - Needs: a migration (submission and conversation without a coach), new visibility and playback rules, a feed endpoint, a guarded claim so two coaches can't both win, and an `ARCHITECTURE.md` update.
-- Because members see each other's clips, it also needs reporting, hiding and blocking before the public launch.
-- Still open: whether a claimed or reviewed clip, its review and its chat stay visible to others, and whether a coach can release a claim.
+- **Part 1 is done:** everything above. The rules are in `docs/ARCHITECTURE.md` §6.4 "Feed".
+- **Part 2, left:** because members see each other's clips, it also needs reporting, hiding and blocking before the public launch.
+- Decided 2026-12-29: a clip stays public after a coach claims and reviews it, and its member can make it private (or public again) at any time. A coach can give back a clip they claimed and have not reviewed. Both are done.
+- The feedback and the chat are not public. Deleting a submission is Phase 13.
 
 ## Phase 10b — Live and private pilot (after Checkpoint 10 and Phase D3)
 

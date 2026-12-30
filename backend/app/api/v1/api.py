@@ -3,8 +3,10 @@ from fastapi import APIRouter
 from app.api.v1.routers import (
 	auth,
 	coaches,
+	feed,
 	media,
 	messages,
+	notifications,
 	realtime,
 	reviews,
 	submissions,
@@ -22,3 +24,5 @@ api_router.include_router(webhooks.router)
 api_router.include_router(submissions.router)
 api_router.include_router(reviews.router)
 api_router.include_router(messages.router)
+api_router.include_router(feed.router)
+api_router.include_router(notifications.router)

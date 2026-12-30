@@ -1,7 +1,7 @@
 "use client";
 
 import { useImperativeHandle, useState, type ReactNode, type Ref } from "react";
-import { RotateCw } from "lucide-react";
+import { Pause, Play, RotateCw } from "lucide-react";
 
 import { Button } from "@/components/Button";
 import { Message } from "@/components/Message";
@@ -10,10 +10,24 @@ import { useMediaPlayback } from "@/lib/hooks/useMediaPlayback";
 // The same steps as the browsers' own speed menus, so both always show the same value.
 const speeds = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 
-/** `ref` gives the parent the video element, for the timeline and the notes. `children` go right under the video. */
-export function MediaPlayer({ assetId, userId, ref, children }: { assetId: string; userId: string; ref?: Ref<HTMLVideoElement>; children?: ReactNode }) {
+interface MediaPlayerProps {
+  assetId: string;
+  userId: string;
+  autoPlay?: boolean;
+  /** The video element, for the timeline and the notes. */
+  ref?: Ref<HTMLVideoElement>;
+  /** An empty place next to the speed menu, for the buttons of the review. */
+  actionsRef?: Ref<HTMLDivElement>;
+  /** Hides everything that moves the clip, while someone draws on the frame. */
+  locked?: boolean;
+  /** Goes right under the video. */
+  children?: ReactNode;
+}
+
+export function MediaPlayer({ assetId, userId, autoPlay, ref, actionsRef, locked = false, children }: MediaPlayerProps) {
   const { videoRef, loading, error, retry } = useMediaPlayback(assetId, userId);
   const [speed, setSpeed] = useState(1);
+  const [playing, setPlaying] = useState(false);
   useImperativeHandle(ref, () => videoRef.current!, [videoRef]);
 
   function changeSpeed(value: number) {
@@ -24,10 +38,21 @@ export function MediaPlayer({ assetId, userId, ref, children }: { assetId: strin
     setSpeed(value);
   }
 
+  function togglePlay() {
+    const video = videoRef.current!;
+    // play() rejects when a pause or a failed load interrupts it; the error message covers failures.
+    if (video.paused) void video.play().catch(() => {});
+    else video.pause();
+  }
+
+  function skip(seconds: number) {
+    videoRef.current!.currentTime += seconds; // the browser keeps it inside the clip
+  }
+
   return (
     <div>
       <div className="relative -mx-4 sm:mx-0">
-        <video ref={videoRef} aria-label="Submission clip" controls playsInline preload="metadata" onRateChange={(event) => setSpeed(event.currentTarget.playbackRate)} className="aspect-video w-full bg-black object-contain sm:rounded-xl" />
+        <video ref={videoRef} aria-label="Submission clip" controls={!locked} autoPlay={autoPlay} playsInline preload="metadata" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onRateChange={(event) => setSpeed(event.currentTarget.playbackRate)} className="aspect-video w-full bg-black object-contain sm:rounded-xl" />
         {loading && <p role="status" className="pointer-events-none absolute inset-0 grid place-items-center text-white">Loading clip...</p>}
       </div>
       {error && (
@@ -36,12 +61,17 @@ export function MediaPlayer({ assetId, userId, ref, children }: { assetId: strin
           <Button onClick={retry}><RotateCw size={16} aria-hidden="true" />Retry playback</Button>
         </div>
       )}
-      {children}
-      <div className="mt-3 flex items-center gap-3">
-        <label htmlFor="playback-speed" className="text-sm">Speed</label>
-        <select id="playback-speed" value={speed} onChange={(event) => changeSpeed(Number(event.target.value))} className="field">
-          {speeds.map((value) => <option key={value} value={value}>{value === 1 ? "Normal" : `${value}x`}</option>)}
-        </select>
+      <div hidden={locked}>
+        {children}
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Button variant="icon" aria-label={playing ? "Pause" : "Play"} title={playing ? "Pause" : "Play"} onClick={togglePlay}>{playing ? <Pause size={18} aria-hidden="true" /> : <Play size={18} aria-hidden="true" />}</Button>
+          <Button variant="icon" aria-label="Back 5 seconds" title="Back 5 seconds" className="text-sm tabular-nums" onClick={() => skip(-5)}>-5s</Button>
+          <Button variant="icon" aria-label="Forward 5 seconds" title="Forward 5 seconds" className="text-sm tabular-nums" onClick={() => skip(5)}>+5s</Button>
+          <select aria-label="Speed" title="Speed" value={speed} onChange={(event) => changeSpeed(Number(event.target.value))} className="field">
+            {speeds.map((value) => <option key={value} value={value}>{value === 1 ? "Normal" : `${value}x`}</option>)}
+          </select>
+          <div ref={actionsRef} className="flex gap-2 empty:hidden" />
+        </div>
       </div>
     </div>
   );

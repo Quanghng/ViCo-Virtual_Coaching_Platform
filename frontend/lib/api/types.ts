@@ -75,12 +75,15 @@ export interface PlaybackTicket {
 export interface Submission {
   id: string;
   member_id: string;
-  coach_id: string;
+  /** null until a coach picks the clip from the feed. */
+  coach_id: string | null;
   member_name: string | null;
   coach_name: string | null;
   coach_is_verified: boolean;
   conversation_id: string;
   title: string;
+  /** Whether a feed clip is shown in the feed; null for a clip sent to one coach. */
+  is_public: boolean | null;
   status: SubmissionStatus;
   created_at: string;
   updated_at: string;
@@ -88,14 +91,39 @@ export interface Submission {
 }
 
 export interface SubmissionCreate {
-  coach_id: string;
+  /** null posts the clip to the feed. */
+  coach_id: string | null;
   title: string;
+}
+
+/** Mirrors the backend `FeedItem` Pydantic schema. */
+export interface FeedItem {
+  submission_id: string;
+  media_asset_id: string;
+  member_id: string;
+  member_name: string | null;
+  /** null while the clip waits for a coach. */
+  coach_id: string | null;
+  coach_name: string | null;
+  title: string;
+  status: SubmissionStatus;
+  created_at: string;
+  duration_seconds: number | null;
+  thumbnail_url: string | null;
+}
+
+export interface AnnotationShape {
+  tool: "line" | "arrow" | "angle" | "circle" | "rectangle" | "freehand" | "text";
+  /** Fractions of the video frame's width and height, 0 to 1. */
+  points: [number, number][];
+  text?: string | null;
 }
 
 export interface ReviewAnnotation {
   id: string;
   timestamp_seconds: number;
   content: string;
+  shapes: AnnotationShape[];
   created_at: string;
 }
 
@@ -112,6 +140,7 @@ export interface Review {
 export interface ReviewAnnotationCreate {
   timestamp_seconds: number;
   content: string;
+  shapes: AnnotationShape[];
 }
 
 export interface ReviewUpdate {
@@ -166,6 +195,30 @@ export type Message =
   | (MessageBase & { type: "SYSTEM"; content: string | null; media_asset_id: null; review_id: null })
   | (MessageBase & { type: "MEDIA_SUBMISSION"; content: null; media_asset_id: string | null; review_id: null })
   | (MessageBase & { type: "REVIEW"; content: null; media_asset_id: null; review_id: string | null });
+
+export type NotificationType =
+  | "MESSAGE"
+  | "CLIP_READY"
+  | "CLIP_FAILED"
+  | "CLIP_RECEIVED"
+  | "CLIP_CLAIMED"
+  | "CLIP_RELEASED"
+  | "REVIEW_SUBMITTED"
+  | "REVIEW_UPDATED"
+  | "COACH_APPROVED"
+  | "COACH_VERIFIED";
+
+/** Mirrors the backend `NotificationRead` Pydantic schema. */
+export interface Notification {
+  id: string;
+  type: NotificationType;
+  actor_name: string | null;
+  /** null for the COACH_* types. */
+  submission_id: string | null;
+  submission_title: string | null;
+  is_read: boolean;
+  created_at: string;
+}
 
 /** Mirrors the backend `RealtimeTicket` Pydantic schema. */
 export interface RealtimeTicket {

@@ -85,6 +85,7 @@ async def test_role_rename_keeps_existing_data(submission_api, database_url):  #
                     )
                 ]
                 for table in Base.metadata.sorted_tables
+                if table.name != "notifications"  # added after this migration
             }
 
     async def scalars(statement, **params):

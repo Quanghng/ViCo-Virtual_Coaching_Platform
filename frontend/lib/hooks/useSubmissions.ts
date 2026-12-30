@@ -33,7 +33,7 @@ export function submissionErrorMessage(error: unknown): string {
   return rateLimitMessage(error) ?? "Could not reach the service. Please try again.";
 }
 
-function stopPolling(error: Error | null): boolean {
+export function stopPolling(error: Error | null): boolean {
   return isAxiosError(error) && [401, 403, 404, 422].includes(error.response?.status ?? 0);
 }
 

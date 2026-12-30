@@ -8,7 +8,11 @@ from app.api.deps import RequireRole, get_current_user
 from app.db.session import get_db
 from app.models.submission import Submission, SubmissionStatus
 from app.models.user import User, UserRole
-from app.schemas.submission import SubmissionCreate, SubmissionRead
+from app.schemas.submission import (
+    SubmissionCreate,
+    SubmissionRead,
+    SubmissionVisibility,
+)
 from app.services import submission_service
 
 router = APIRouter(prefix="/submissions", tags=["submissions"])
@@ -44,6 +48,21 @@ async def list_submissions(
     return await submission_service.list_submissions(
         db, current_user, status=status, limit=limit, offset=offset
     )
+
+
+@router.patch("/{submission_id}", response_model=SubmissionRead)
+async def set_visibility(
+    submission_id: uuid.UUID,
+    payload: SubmissionVisibility,
+    current_user: Annotated[User, Depends(RequireRole(UserRole.MEMBER))],
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
+) -> Submission:
+    try:
+        return await submission_service.set_visibility(
+            db, current_user, submission_id, is_public=payload.is_public
+        )
+    except submission_service.SubmissionNotFound as exc:
+        raise HTTPException(status_code=404, detail="Submission not found") from exc
 
 
 @router.get("/{submission_id}", response_model=SubmissionRead)

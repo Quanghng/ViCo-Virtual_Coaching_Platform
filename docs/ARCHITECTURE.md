@@ -343,12 +343,12 @@ Contains member-specific profile information.
 
 ## 6.4 Submission
 
-Represents a member's submission assigned to a coach.
+Represents a member's submission, assigned to a coach or posted to the feed.
 
 A submission connects:
 
 * Member
-* Coach
+* Coach (empty while the clip waits for one)
 * Conversation
 
 Submission lifecycle:
@@ -374,6 +374,7 @@ A `FAILED` state is available for unsuccessful processing.
 * `POST /api/v1/submissions` accepts `coach_id` and `title`. Only a member can
   create a submission; its member identity comes from authentication. The assigned
   coach must be active, approved and have the `COACH` role; otherwise `422`.
+  `coach_id` is required, and `null` posts the clip to the feed.
 * Creation inserts a `DRAFT` submission and a dedicated conversation record in
   one transaction. The conversation is a persistence foundation, not a chat API.
 * `GET /api/v1/submissions` supports `status`, `limit` (1-100, default 20), and
@@ -390,6 +391,29 @@ A `FAILED` state is available for unsuccessful processing.
 * Media transitions update the linked submission in the same database transaction.
   Late events cannot overwrite terminal submission states. `REVIEWED` is set
   only by submitting a review; no public endpoint accepts arbitrary state changes.
+
+### Feed
+
+`submissions.is_public` is `NULL` for a clip sent to one coach, which can never be in the feed. For
+a clip posted to the feed it is `true`, or `false` once its member makes it private. A clip is in the
+feed when `is_public` is true, it is `READY` or `REVIEWED`, and its member is active. It stays there
+after a coach claims and reviews it.
+
+* `GET /api/v1/feed` lists feed clips, newest first, for any signed-in user (`limit` 1-50,
+  default 20, `offset`, and `waiting=true` for only those without a coach), each with a five-minute signed thumbnail URL.
+* Any signed-in user can play a feed clip. The submission, its chat and its review stay
+  closed to them (`404`).
+* `POST /api/v1/feed/{submission_id}/claim` makes the calling coach the clip's coach. An
+  unapproved coach gets `403`. A guarded update lets one coach win; the others get `404`, as for
+  any clip that is not in the feed. The conversation gets the coach in the same transaction, and
+  a SYSTEM message tells the member.
+* `PATCH /api/v1/submissions/{id}` with `is_public` lets the member hide or show their own feed
+  clip at any time. A private clip can be opened by its member, its coach and administrators, and
+  cannot be claimed. New playback requests fail at once; a segment URL that is already signed works
+  until it expires (five minutes at most).
+* `DELETE /api/v1/feed/{submission_id}/claim` lets the coach give back a clip they claimed and have
+  not reviewed; anything else is `404`. The submission gets a new conversation, so the next coach
+  cannot read the earlier chat, which nobody but its member and administrators can still open.
 
 ---
 
@@ -432,8 +456,9 @@ A review may contain:
 * Timestamped annotations
 
 The assigned coach can edit a submitted review with `PUT /api/v1/reviews/{submission_id}`,
-which replaces the feedback and the whole annotation list. Each edit adds a SYSTEM chat
-message, which also refreshes the member's open page. Earlier versions are not kept.
+which replaces the feedback and the whole annotation list. The page saves
+the notes each time the coach finishes one. An edit adds a SYSTEM chat message, which also refreshes
+the member's open page; edits in a row replace that message. Earlier versions are not kept.
 
 ---
 
@@ -442,6 +467,11 @@ message, which also refreshes the member's open page. Earlier versions are not k
 Represents a timestamped annotation associated with a review.
 
 Annotations allow coaches to attach feedback to specific points in a video timeline.
+
+An annotation can carry a drawing in `shapes` (JSONB): lines, arrows, angles, circles, rectangles,
+freehand strokes and short texts. Points are fractions of the video frame, so a drawing fits any
+player size. The browser draws them over the video; no image is made and the clip is never changed.
+The format is `AnnotationShape` in `backend/app/schemas/review.py`, limited to 20,000 points per review.
 
 ---
 
@@ -464,7 +494,32 @@ The frontend uses the message type to determine how the message should be render
 
 ---
 
-## 6.9 Database Indexing
+## 6.9 Notification
+
+One row tells one user (`user_id`) about one event: who did it (`actor_id`), on which submission, and
+whether it was read. Rows are written by the service that handles the event, in the same transaction.
+
+| Type | Who is told |
+|---|---|
+| `CLIP_READY`, `CLIP_FAILED` | The member |
+| `CLIP_RECEIVED` | The coach the clip was sent to, once it can be played |
+| `CLIP_CLAIMED`, `CLIP_RELEASED` | The member |
+| `REVIEW_SUBMITTED`, `REVIEW_UPDATED` | The member |
+| `MESSAGE` | The other person in the chat |
+| `COACH_APPROVED`, `COACH_VERIFIED` | The coach |
+
+* A new event replaces an unread notification of the same type on the same submission, so a burst of
+  messages is one entry. Message text is never copied into a notification.
+* A coach who gives a clip back loses its notifications along with their access to it.
+* `GET /api/v1/notifications` returns the caller's latest 30. `POST /api/v1/notifications/read` takes
+  `ids` and ignores those of other users.
+* There is no separate SSE event: everything about a submission also sends `message_created`, on which
+  the client refetches. It also polls every minute, which is how coach approval arrives.
+* Old rows are not deleted yet.
+
+---
+
+## 6.10 Database Indexing
 
 Indexes should reflect actual query patterns.
 
@@ -771,6 +826,7 @@ Authorization should verify that the current user has a legitimate relationship 
 * Asset owner
 * Assigned coach
 * Authorized administrator
+* Any signed-in user, while the clip is in the feed (§6.4)
 
 Signed URLs should have a short expiration period.
 
@@ -852,9 +908,11 @@ Suggested high-level domains:
 /api/v1/users
 /api/v1/coaches
 /api/v1/submissions
+/api/v1/feed
 /api/v1/media
 /api/v1/reviews
 /api/v1/conversations
+/api/v1/notifications
 /api/v1/webhooks
 ```
 
@@ -942,12 +1000,13 @@ Iterations 1-5 and PLAN.md Phases 1-10a are complete: the pipeline is verified a
 real Amazon S3, SNS and CloudFront. The priority is now a public launch as soon as possible with
 a finished product (decided 2026-12-22). The application works end to end in local development, so
 the current priority is the design of the whole interface (decided 2026-12-29): PLAN.md Phases
-D1-D3. D1 is done (`frontend/DESIGN.md`, tokens, shared components, role-based navigation); D2 is done (review workspace, timeline, list and upload; `docs/phase-D2-notes.md`); D3 is next. They change only the presentation layer in `frontend/`, not the
+D1-D3. D1 is done (`frontend/DESIGN.md`, tokens, shared components, role-based navigation); D2 is done (review workspace, timeline, list and upload; `docs/phase-D2-notes.md`); D3 is paused for the feed. Posting, watching, claiming, giving back and hiding feed clips is
+done, and so are in-app notifications (§6.9); reporting, hiding and blocking come next, then the rest of D3. The design phases change only the presentation layer in `frontend/`, not the
 boundaries, API contracts or data hooks described here. After that: Phases 10b-15 in order.
 Checkpoint 10 (domain, server and AWS resources, done by a human with `docs/deploy.md`) can be done
 during the design phases and must be finished before 10b. Work that doesn't serve the launch waits until after it.
 
-### Current Status (2026-12-29)
+### Current Status (2026-12-30)
 
 The foundation and the initial Submission backend are implemented, including
 per-user upload quota enforcement. The current
@@ -1166,7 +1225,11 @@ Scope and acceptance checks for Iterations 6 and 7 are in `PLAN.md`.
 * [x] Roles renamed to `MEMBER` and `COACH` in the database, API, code and interface (before D2; `test_role_rename_migration.py`).
 * [x] Verified coach badge, separate from approval (before D2; migration `b6e2d9a4c1f8`, PostgreSQL API tests in `test_submissions.py`).
 * [x] Core journey design: submission list, upload, review workspace, chat (Phase D2; see `docs/phase-D2-notes.md`).
-* [ ] Landing page, onboarding, remaining screens and accessibility (Phase D3; current priority).
+* [x] Feed: post a clip without a coach, watch it, claim it, give it back, make it private (migrations `a7c4e1f9b2d6`, `d3f8b6a1c9e4`, `test_feed.py`).
+* [x] In-app notifications: bell, list and toast (migration `e5b9c2d7f1a3`, `test_notifications.py`, `frontend/e2e/notifications.spec.ts`).
+* [x] Drawings on review annotations (migration `f7d2a8c4b1e6`, `test_review_shapes.py`, `test_submissions.py`, `frontend/e2e/submissions.spec.ts`).
+* [ ] Feed moderation: reporting, hiding and blocking (current priority; required before the public launch).
+* [ ] Landing page, onboarding, remaining screens and accessibility (Phase D3; landing page and sign-up done).
 * [ ] Live verification and private pilot (Phase 10b).
 
 ---

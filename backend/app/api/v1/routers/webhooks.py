@@ -15,9 +15,10 @@ from app.core.sns import SnsVerificationError, confirm_subscription, verify_sns_
 from app.core.storage import StorageClient
 from app.db.session import get_db
 from app.models.media_asset import MediaAsset
+from app.models.message import Message
 from app.schemas.events import MediaUploadedEvent, MediaUploadedPayload
 from app.schemas.realtime import media_updated_event
-from app.services import media_service
+from app.services import media_service, message_service
 
 logger = logging.getLogger(__name__)
 
@@ -108,7 +109,7 @@ async def storage_webhook(
         payload = body
 
     uploaded: list[MediaAsset] = []
-    rejected: list[MediaAsset] = []
+    rejected: list[tuple[MediaAsset, Message | None]] = []
     for key in _extract_keys(payload):
         if not key.startswith(SOURCE_KEY_PREFIX):
             logger.debug("Ignoring non-source object notification")
@@ -127,7 +128,7 @@ async def storage_webhook(
                 detail=f"Upload exceeds {settings.MAX_UPLOAD_BYTES} bytes",
             )
             if asset is not None:
-                rejected.append(asset)
+                rejected.append((asset, await message_service.announce_media(db, asset)))
             continue
         asset = await media_service.mark_uploaded(
             db, storage_key=key, size_bytes=meta.size
@@ -140,8 +141,10 @@ async def storage_webhook(
     # matches the UPLOADED row again so the event is re-sent.
     await db.commit()
 
-    for asset in rejected:
+    for asset, chat_message in rejected:
         await realtime.publish(asset.owner_id, media_updated_event(asset))
+        if chat_message is not None:
+            await message_service.notify(realtime, chat_message)
 
     for asset in uploaded:
         # Notify before queueing, or a fast worker's TRANSCODING can overtake this.

@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.models.media_asset import MediaAsset, MediaAssetStatus
-from app.models.submission import Submission
+from app.models.submission import Submission, SubmissionStatus
 from app.models.user import User, UserRole
 
 PLAYBACK_TTL_SECONDS = 300
@@ -27,6 +27,16 @@ class InvalidPlaybackTicket(Exception):
     pass
 
 
+def has_managed_artifacts(asset: MediaAsset) -> bool:
+    """Only these paths may be signed."""
+    prefix = f"derived/{asset.owner_id}/{asset.id}"
+    return (
+        asset.status == MediaAssetStatus.READY
+        and asset.playback_key == f"{prefix}/hls/index.m3u8"
+        and asset.thumbnail_key in (None, f"{prefix}/thumb.jpg")
+    )
+
+
 async def get_playable_asset(
     db: AsyncSession, user: User, asset_id: uuid.UUID
 ) -> MediaAsset:
@@ -34,17 +44,21 @@ async def get_playable_asset(
     if asset is None or not user.is_active:
         raise MediaNotFound
     allowed = user.id == asset.owner_id or user.role == UserRole.ADMIN
-    if not allowed and user.role == UserRole.COACH and asset.submission_id:
+    if not allowed and asset.submission_id:
         submission = await db.get(Submission, asset.submission_id)
-        allowed = submission is not None and submission.coach_id == user.id
+        if submission is not None:
+            allowed = user.role == UserRole.COACH and submission.coach_id == user.id
+        if not allowed and submission is not None and submission.is_public:
+            # Everyone signed in can watch the feed; same rule as `feed_service.IN_FEED`.
+            owner = await db.get(User, asset.owner_id)
+            allowed = (
+                submission.status in (SubmissionStatus.READY, SubmissionStatus.REVIEWED)
+                and owner is not None
+                and owner.is_active
+            )
     if not allowed:
         raise MediaNotFound
-    prefix = f"derived/{asset.owner_id}/{asset.id}"
-    if (
-        asset.status != MediaAssetStatus.READY
-        or asset.playback_key != f"{prefix}/hls/index.m3u8"
-        or asset.thumbnail_key not in (None, f"{prefix}/thumb.jpg")
-    ):
+    if not has_managed_artifacts(asset):
         raise MediaNotReady
     return asset
 

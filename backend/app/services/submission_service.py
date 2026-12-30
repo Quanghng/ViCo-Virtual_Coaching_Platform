@@ -69,16 +69,19 @@ async def list_submissions(
 
 
 async def create_submission(
-    db: AsyncSession, *, member: User, coach_id: uuid.UUID, title: str
+    db: AsyncSession, *, member: User, coach_id: uuid.UUID | None, title: str
 ) -> Submission:
-    coach = await db.scalar(
-        select(User)
-        .join(User.coach_profile)
-        .options(selectinload(User.coach_profile))
-        .where(User.id == coach_id, *SELECTABLE)
-    )
-    if coach is None or member.id == coach_id:
-        raise InvalidCoach
+    """Without a coach, the clip goes to the feed once it is ready."""
+    coach = None
+    if coach_id is not None:
+        coach = await db.scalar(
+            select(User)
+            .join(User.coach_profile)
+            .options(selectinload(User.coach_profile))
+            .where(User.id == coach_id, *SELECTABLE)
+        )
+        if coach is None or member.id == coach_id:
+            raise InvalidCoach
     conversation = Conversation(member_id=member.id, coach_id=coach_id)
     db.add(conversation)
     await db.flush()
@@ -87,12 +90,33 @@ async def create_submission(
         coach=coach,
         conversation_id=conversation.id,
         title=title,
+        is_public=True if coach_id is None else None,
         status=SubmissionStatus.DRAFT,
         media_asset=None,
     )
     db.add(submission)
     await db.flush()
     return submission
+
+
+async def set_visibility(
+    db: AsyncSession, member: User, submission_id: uuid.UUID, *, is_public: bool
+) -> Submission:
+    """Show or hide the member's own feed clip. Clips sent to one coach stay private."""
+    changed = await db.scalar(
+        update(Submission)
+        .where(
+            Submission.id == submission_id,
+            Submission.member_id == member.id,
+            Submission.is_public.is_not(None),
+        )
+        .values(is_public=is_public)
+        .returning(Submission.id)
+        .execution_options(synchronize_session=False)
+    )
+    if changed is None:
+        raise SubmissionNotFound
+    return await get_submission(db, member, submission_id)
 
 
 async def reserve_upload(

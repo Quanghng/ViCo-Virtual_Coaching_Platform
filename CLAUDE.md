@@ -27,7 +27,7 @@ Infra (Postgres, Redis, MinIO, RabbitMQ, worker): `docker compose up -d` from th
 Backend (run from `backend/`; use the venv, the system Python has no deps):
 ```powershell
 .venv\Scripts\python.exe -m alembic upgrade head
-.venv\Scripts\python.exe -m uvicorn app.main:app --reload
+.venv\Scripts\python.exe -m uvicorn app.main:app --reload --timeout-graceful-shutdown 2
 .venv\Scripts\python.exe -m pytest -q
 .venv\Scripts\python.exe -m ruff check .
 ```

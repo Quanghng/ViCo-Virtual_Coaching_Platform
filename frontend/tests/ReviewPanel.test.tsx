@@ -15,22 +15,30 @@ const member: User = {
   id: "member", email: "member@example.com", full_name: null, role: "MEMBER", is_active: true,
 };
 
+let video: HTMLVideoElement;
+let actions: HTMLDivElement;
+
 function renderPanel(user: User = coach, status = "READY") {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={queryClient}>
-      <ReviewPanel submissionId="submission" submissionStatus={status} coachId="coach" user={user} />
+      <ReviewPanel submissionId="submission" submissionStatus={status} coachId="coach" user={user} video={video} playerActions={actions} />
     </QueryClientProvider>,
   );
   return queryClient;
 }
 
 beforeEach(() => {
+  video = document.createElement("video");
+  video.scrollIntoView = vi.fn();
+  video.pause = vi.fn();
+  actions = document.createElement("div");
+  document.body.replaceChildren(video, actions);
   vi.mocked(apiClient.get).mockRejectedValue({ isAxiosError: true, response: { status: 404 } });
   vi.mocked(apiClient.post).mockResolvedValue({
     data: {
       id: "review", submission_id: "submission", coach_id: "coach", feedback: "Keep your hips level.",
-      annotations: [{ id: "annotation", timestamp_seconds: 2.5, content: "Drive through the foot.", created_at: "2026-09-21T00:00:00Z" }],
+      annotations: [{ id: "annotation", timestamp_seconds: 2.5, content: "Drive through the foot.", shapes: [], created_at: "2026-09-21T00:00:00Z" }],
       created_at: "2026-09-21T00:00:00Z", updated_at: "2026-09-21T00:00:00Z",
     },
   });
@@ -41,29 +49,92 @@ describe("ReviewPanel", () => {
     renderPanel();
     await waitFor(() => expect(screen.getByLabelText("Feedback")).toBeTruthy());
     fireEvent.change(screen.getByLabelText("Feedback"), { target: { value: "Keep your hips level." } });
-    fireEvent.change(screen.getByLabelText("Time"), { target: { value: "2.5" } });
+    video.currentTime = 2.5;
+    fireEvent.click(screen.getByRole("button", { name: "Add note" }));
     fireEvent.change(screen.getByLabelText("Annotation"), { target: { value: "Drive through the foot." } });
-    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
     // An added annotation can still be corrected before submitting.
     fireEvent.change(screen.getByLabelText("Time of annotation 1"), { target: { value: "3" } });
     fireEvent.click(screen.getByRole("button", { name: "Submit review" }));
     await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith("/api/v1/reviews", {
       submission_id: "submission",
       feedback: "Keep your hips level.",
-      annotations: [{ timestamp_seconds: 3, content: "Drive through the foot." }],
+      annotations: [{ timestamp_seconds: 3, content: "Drive through the foot.", shapes: [] }],
     }));
+  });
+
+  it("reuses the note at the current time and drops one left empty", async () => {
+    renderPanel();
+    const timeFields = () => screen.queryAllByLabelText(/^Time of annotation/).map((field) => (field as HTMLInputElement).value);
+    video.currentTime = 2.52;
+    fireEvent.click(await screen.findByRole("button", { name: "Add note" }));
+    fireEvent.change(screen.getByLabelText("Annotation"), { target: { value: "Hips" } });
+    // Opening another moment keeps the written note, and that one is left empty.
+    video.currentTime = 4;
+    fireEvent.click(screen.getByRole("button", { name: /(Add|Edit) note/ }));
+    expect(timeFields()).toEqual(["0:02.5", "0:04.0"]);
+    video.currentTime = 2.5;
+    fireEvent.click(screen.getByRole("button", { name: /(Add|Edit) note/ }));
+    expect(timeFields()).toEqual(["0:02.5"]);
+    expect(screen.getByLabelText<HTMLTextAreaElement>("Annotation").value).toBe("Hips");
+    // Cancelling a drawing leaves no empty note either.
+    video.currentTime = 6;
+    fireEvent.click(screen.getByRole("button", { name: "Draw" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel drawing" }));
+    expect(timeFields()).toEqual(["0:02.5"]);
+  });
+
+  it("starts editing a submitted review from the player", async () => {
+    const { data: review } = await apiClient.post("");
+    vi.mocked(apiClient.get).mockResolvedValue({ data: review });
+    video.currentTime = 2.5;
+    renderPanel(coach, "REVIEWED");
+    fireEvent.click(await screen.findByRole("button", { name: "Edit note" }));
+    expect(screen.getByLabelText<HTMLTextAreaElement>("Annotation").value).toBe("Drive through the foot.");
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeTruthy();
+  });
+
+  it("saves a submitted review when a note is done, without half-typed feedback", async () => {
+    const { data: review } = await apiClient.post("");
+    vi.mocked(apiClient.get).mockResolvedValue({ data: review });
+    vi.mocked(apiClient.put).mockReset();
+    vi.mocked(apiClient.put).mockRejectedValueOnce(new Error("offline")).mockImplementation(async (_url, body) => ({ data: { ...review, ...(body as object) } }));
+    video.currentTime = 2.5;
+    renderPanel(coach, "REVIEWED");
+    const done = () => fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit note" }));
+    done();
+    expect(apiClient.put).not.toHaveBeenCalled(); // nothing changed
+
+    fireEvent.change(screen.getByLabelText("Feedback"), { target: { value: "Half-typ" } });
+    fireEvent.click(screen.getByRole("button", { name: "Edit note" }));
+    fireEvent.change(screen.getByLabelText("Annotation"), { target: { value: "Push" } });
+    done();
+    expect((await screen.findByRole("alert")).textContent).toContain("save the review");
+    // The note is still there, and Done tries again.
+    fireEvent.click(screen.getByRole("button", { name: "Edit note" }));
+    done();
+    expect(await screen.findByText("Note saved.")).toBeTruthy();
+    expect(apiClient.put).toHaveBeenCalledTimes(2);
+    expect(apiClient.put).toHaveBeenLastCalledWith("/api/v1/reviews/submission", {
+      feedback: "Keep your hips level.",
+      annotations: [{ timestamp_seconds: 2.5, content: "Push", shapes: [] }],
+    });
+    // Still editing, with the feedback as typed.
+    expect(screen.getByDisplayValue("Half-typ")).toBeTruthy();
   });
 
   it("does not show the composer to a member", async () => {
     renderPanel(member);
     await waitFor(() => expect(screen.getByText("No review has been submitted yet.")).toBeTruthy());
     expect(screen.queryByLabelText("Feedback")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add note" })).toBeNull();
   });
 
   it("renders a persisted review and annotations", async () => {
     vi.mocked(apiClient.get).mockResolvedValue({ data: {
       id: "review", submission_id: "submission", coach_id: "coach", feedback: "Keep your hips level.",
-      annotations: [{ id: "annotation", timestamp_seconds: 2.5, content: "Drive through the foot.", created_at: "2026-09-21T00:00:00Z" }],
+      annotations: [{ id: "annotation", timestamp_seconds: 2.5, content: "Drive through the foot.", shapes: [], created_at: "2026-09-21T00:00:00Z" }],
       created_at: "2026-09-21T00:00:00Z", updated_at: "2026-09-21T00:00:00Z",
     } });
     renderPanel(member, "REVIEWED");
@@ -98,7 +169,7 @@ describe("ReviewPanel", () => {
     expect(screen.queryByLabelText("Feedback")).toBeNull();
     expect(apiClient.put).toHaveBeenLastCalledWith("/api/v1/reviews/submission", {
       feedback: "Edited feedback",
-      annotations: [{ timestamp_seconds: 4.5, content: "Edited note" }],
+      annotations: [{ timestamp_seconds: 4.5, content: "Edited note", shapes: [] }],
     });
   });
 
