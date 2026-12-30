@@ -6,7 +6,7 @@ from sqlalchemy.orm import selectinload
 
 from app.models.conversation import Conversation
 from app.models.media_asset import MediaAsset
-from app.models.submission import Submission, SubmissionStatus
+from app.models.submission import Sport, Submission, SubmissionStatus
 from app.models.user import User, UserRole
 from app.services.coach_service import SELECTABLE
 
@@ -69,7 +69,12 @@ async def list_submissions(
 
 
 async def create_submission(
-    db: AsyncSession, *, member: User, coach_id: uuid.UUID | None, title: str
+    db: AsyncSession,
+    *,
+    member: User,
+    coach_id: uuid.UUID | None,
+    title: str,
+    sport: Sport | None = None,
 ) -> Submission:
     """Without a coach, the clip goes to the feed once it is ready."""
     coach = None
@@ -90,6 +95,7 @@ async def create_submission(
         coach=coach,
         conversation_id=conversation.id,
         title=title,
+        sport=sport,
         is_public=True if coach_id is None else None,
         status=SubmissionStatus.DRAFT,
         media_asset=None,
@@ -100,17 +106,25 @@ async def create_submission(
 
 
 async def set_visibility(
-    db: AsyncSession, member: User, submission_id: uuid.UUID, *, is_public: bool
+    db: AsyncSession, member: User, submission_id: uuid.UUID, **change: bool
 ) -> Submission:
-    """Show or hide the member's own feed clip. Clips sent to one coach stay private."""
+    """Show or hide the member's own feed clip (`is_public`) or its review (`is_review_public`).
+
+    Clips sent to one coach stay private. Hiding a clip also stops sharing its review.
+    """
+    where = [Submission.is_public.is_not(None)]
+    if change.get("is_public") is False:
+        change["is_review_public"] = False
+    elif change.get("is_review_public") and "is_public" not in change:
+        where = [Submission.is_public.is_(True)]
     changed = await db.scalar(
         update(Submission)
         .where(
             Submission.id == submission_id,
             Submission.member_id == member.id,
-            Submission.is_public.is_not(None),
+            *where,
         )
-        .values(is_public=is_public)
+        .values(**change)
         .returning(Submission.id)
         .execution_options(synchronize_session=False)
     )

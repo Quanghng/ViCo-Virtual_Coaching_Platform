@@ -10,11 +10,11 @@
       "Condition": { "Bool": { "aws:SecureTransport": "false" } }
     },
     {
-      "Sid": "AllowThisDistributionToReadDerivedOnly",
+      "Sid": "AllowThisDistributionToReadDerivedAndAvatars",
       "Effect": "Allow",
       "Principal": { "Service": "cloudfront.amazonaws.com" },
       "Action": "s3:GetObject",
-      "Resource": "arn:aws:s3:::<bucket-name>/derived/*",
+      "Resource": ["arn:aws:s3:::<bucket-name>/derived/*", "arn:aws:s3:::<bucket-name>/avatars/*"],
       "Condition": {
         "StringEquals": {
           "AWS:SourceArn": "arn:aws:cloudfront::<account-id>:distribution/<distribution-id>"

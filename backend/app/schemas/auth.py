@@ -38,6 +38,10 @@ class UserRead(BaseModel):
     is_active: bool
 
 
+class CurrentUserRead(UserRead):
+    avatar_url: str | None = None
+
+
 class UserAdminRead(UserRead):
     is_approved_coach: bool
     is_verified_coach: bool

@@ -21,7 +21,7 @@ class ObjectMeta:
 
 class StorageClient(Protocol):
     async def create_presigned_put(
-        self, key: str, mime_type: str, expires_in: int
+        self, key: str, mime_type: str, expires_in: int, *, size_bytes: int | None = None
     ) -> str: ...
 
     async def create_presigned_get(self, key: str, expires_in: int) -> str: ...
@@ -65,8 +65,10 @@ class S3StorageClient:
                 logger.info("Created media bucket '%s'", self._bucket)
 
     async def create_presigned_put(
-        self, key: str, mime_type: str, expires_in: int
+        self, key: str, mime_type: str, expires_in: int, *, size_bytes: int | None = None
     ) -> str:
+        """With `size_bytes`, storage refuses a body of any other length."""
+        length = {} if size_bytes is None else {"ContentLength": size_bytes}
         # Signed against the public endpoint so the browser can reach it directly.
         async with self._client(public=True) as client:
             return await client.generate_presigned_url(
@@ -75,6 +77,7 @@ class S3StorageClient:
                     "Bucket": self._bucket,
                     "Key": key,
                     "ContentType": mime_type,
+                    **length,
                 },
                 ExpiresIn=expires_in,
             )

@@ -30,6 +30,7 @@ async def create_submission(
             member=current_user,
             coach_id=payload.coach_id,
             title=payload.title,
+            sport=payload.sport,
         )
     except submission_service.InvalidCoach as exc:
         raise HTTPException(
@@ -59,7 +60,7 @@ async def set_visibility(
 ) -> Submission:
     try:
         return await submission_service.set_visibility(
-            db, current_user, submission_id, is_public=payload.is_public
+            db, current_user, submission_id, **payload.model_dump(exclude_none=True)
         )
     except submission_service.SubmissionNotFound as exc:
         raise HTTPException(status_code=404, detail="Submission not found") from exc

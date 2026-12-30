@@ -16,7 +16,8 @@ beforeEach(() => mocks.user.mockReset());
 it.each(["MEMBER", "COACH"])("shows a %s only their own links", (role) => {
   mocks.user.mockReturnValue(signedIn(role));
   render(<SiteNav />);
-  expect(names()).toEqual(["ViCo", "Feed", "Submissions", "Account"]);
+  expect(names()).toEqual(["ViCo", "Feed", "Submissions", "Your profile"]);
+  expect(screen.getByRole("link", { name: "Your profile" }).getAttribute("href")).toBe("/people/u");
   expect(screen.getByRole("button", { name: "Bell" })).toBeTruthy();
   expect(screen.getByRole("link", { name: "Submissions" }).getAttribute("aria-current")).toBe("page");
 });

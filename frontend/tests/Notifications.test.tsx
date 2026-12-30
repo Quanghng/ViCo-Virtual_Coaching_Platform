@@ -12,7 +12,7 @@ vi.mock("@/lib/hooks/useRealtimeEvents", () => ({ useRealtimeEvents: vi.fn() }))
 vi.mock("@/lib/api/client", () => ({ apiClient: { get: vi.fn(), post: vi.fn() } }));
 
 const entry = (id: string, over: Partial<Notification> = {}): Notification => ({
-  id, type: "REVIEW_SUBMITTED", actor_name: "Tia", submission_id: `s-${id}`, submission_title: "Smash", is_read: false, created_at: `2026-12-30T10:00:0${id}`, ...over,
+  id, type: "REVIEW_SUBMITTED", actor_id: "tia", actor_name: "Tia", submission_id: `s-${id}`, submission_title: "Smash", is_read: false, created_at: `2026-12-30T10:00:0${id}`, ...over,
 });
 const serve = (...items: Notification[]) => vi.mocked(apiClient.get).mockResolvedValue({ data: items });
 
@@ -49,6 +49,7 @@ it("shows only new arrivals as a toast, which goes away by itself", async () => 
   await refresh();
   act(() => { vi.advanceTimersByTime(1); }); // React Query tells its observers in a timeout.
   expect(within(toast()).getByText("Tia sent you a message")).toBeTruthy();
+  expect(toast().textContent).toContain("Submission: Smash");
   fireEvent.mouseEnter(toast().firstElementChild!);
   act(() => { vi.advanceTimersByTime(10_000); });
   expect(toast().textContent).not.toBe("");
@@ -68,6 +69,18 @@ it("reads what belongs to the open submission without a toast", async () => {
   await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith("/api/v1/notifications/read", { ids: ["2"] }));
   expect(apiClient.post).toHaveBeenCalledTimes(1);
   expect(toast().textContent).toBe("");
+});
+
+it("leads to the clip's comments and to a new follower", async () => {
+  mocks.pathname = "/submissions/s-1";
+  serve(entry("2", { type: "NEW_FOLLOWER", submission_id: null, submission_title: null }), entry("1", { type: "CLIP_COMMENTED" }));
+  show();
+  await screen.findByRole("button", { name: "Notifications, 2 unread" });
+  const href = (text: string) => screen.getByText(text).closest("a")!.getAttribute("href");
+  expect(href("Tia follows you now")).toBe("/people/tia");
+  expect(href("Tia commented on your clip")).toBe("/feed/s-1");
+  // The submission page does not show comments, so being there is not reading them.
+  expect(apiClient.post).not.toHaveBeenCalled();
 });
 
 it("does not retry in a loop when marking as read fails", async () => {

@@ -21,7 +21,7 @@ test.afterAll(async () => {
 test("member creates, uploads directly, and recovers persisted status on reload", async ({ page }, testInfo) => {
   const submission: Submission = {
     id: submissionId, member_id: memberId, coach_id: coachId, member_name: "Cleo Member", coach_name: "Tia Coach", coach_is_verified: true, conversation_id: "conversation",
-    title: "Squat technique", is_public: null, status: "DRAFT", media_asset: null,
+    title: "Squat technique", is_public: null, is_review_public: false, status: "DRAFT", media_asset: null,
     created_at: "2026-09-08T12:00:00Z", updated_at: "2026-09-08T12:00:00Z",
   };
   let created = false;
@@ -36,7 +36,7 @@ test("member creates, uploads directly, and recovers persisted status on reload"
     if (path.startsWith("/api/v1/realtime")) return route.fulfill({ status: 503, json: { detail: "Offline" } });
     if (path === "/api/v1/coaches") return route.fulfill({ json: [{ id: coachId, full_name: "Tia Coach", specialization: "Squats", bio: "Ten years of coaching.", is_verified: true }] });
     if (path === "/api/v1/submissions" && route.request().method() === "POST") {
-      expect(route.request().postDataJSON()).toEqual({ coach_id: coachId, title: "Squat technique" });
+      expect(route.request().postDataJSON()).toEqual({ coach_id: coachId, title: "Squat technique", sport: "BADMINTON" });
       created = true;
       return route.fulfill({ status: 201, json: submission });
     }

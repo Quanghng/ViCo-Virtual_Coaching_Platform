@@ -2,7 +2,7 @@ import enum
 import uuid
 from typing import TYPE_CHECKING
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, String
+from sqlalchemy import CheckConstraint, ForeignKey, Index, String, false
 from sqlalchemy import Enum as SAEnum
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -26,11 +26,20 @@ class SubmissionStatus(str, enum.Enum):
     FAILED = "FAILED"
 
 
+class Sport(str, enum.Enum):
+    BADMINTON = "BADMINTON"
+    GYM = "GYM"
+
+
 class Submission(Base, TimestampMixin):
     __tablename__ = "submissions"
     __table_args__ = (
         CheckConstraint(
             "member_id <> coach_id", name="ck_submission_distinct_participants"
+        ),
+        CheckConstraint(
+            "NOT is_review_public OR is_public IS TRUE",
+            name="ck_submission_public_review_needs_public_clip",
         ),
         Index("ix_submissions_coach_status", "coach_id", "status"),
         Index("ix_submissions_member_created", "member_id", "created_at"),
@@ -47,7 +56,13 @@ class Submission(Base, TimestampMixin):
     )
     # Whether a clip posted to the feed is shown there. NULL: sent to one coach, so never public.
     is_public: Mapped[bool | None]
+    # The member's choice to show the review with the public clip, also before it is written.
+    is_review_public: Mapped[bool] = mapped_column(
+        default=False, server_default=false(), nullable=False
+    )
     title: Mapped[str] = mapped_column(String(200), nullable=False)
+    # NULL on clips from before sport tags.
+    sport: Mapped[Sport | None] = mapped_column(SAEnum(Sport, name="sport"))
     status: Mapped[SubmissionStatus] = mapped_column(
         SAEnum(SubmissionStatus, name="submission_status"),
         default=SubmissionStatus.DRAFT,

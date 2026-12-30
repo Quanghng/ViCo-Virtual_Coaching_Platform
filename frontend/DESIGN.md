@@ -25,7 +25,7 @@ Use the Tailwind names (`bg-panel`, `text-muted`), never a hex value or a `gray-
 | `banner` | Large areas of court green with white text, the same in both themes |
 
 - Both themes follow the system setting. **Light is the main theme**: landing page and screenshots use it.
-- Working screens stay white and calm. `banner` areas are for the landing page, sign-in and empty screens.
+- Working screens stay white and calm. `banner` areas are for the landing page, sign-in, the top of a profile and empty screens.
 - Never signal with colour alone: a status has an icon and a label.
 
 ## Type
@@ -42,11 +42,19 @@ Archivo for everything. `h1` and `h2` are styled globally (bold, 125% width), so
 - `VerifiedBadge`: icon and the word "Verified", next to the name of a coach an admin has verified. Inside a native `<select>` it is plain text ("Tia - Verified - Squats"), with the real badge under the field once chosen. Unverified coaches get no mark; only the coach's own Account page says "Not verified".
 - `Message`: `error` is announced to screen readers; `empty` says what is missing and, where possible, what to do.
 - `SiteNav`: links per role.
-- `Notifications`: the bell, its list and the toast. An unread entry has a dot, bold text and a `selected` icon circle. One toast at a time, for six seconds, held while pointed at or focused; never for the submission that is already open. New kinds go in its `kinds` map: one Lucide icon and one short sentence with the person's name.
+- `Notifications`: the bell, its list and the toast. Each entry names its submission on its own line. An unread entry has a dot, bold text and a `selected` icon circle. One toast at a time, under the bell and clear of the chat button, for six seconds, held while pointed at or focused; never for the submission that is already open. New kinds go in its `kinds` map: one Lucide icon and one short sentence with the person's name.
+- `PersonLink`: a person's name, leading to their profile. Use it wherever a name is shown, except inside another link.
+- `Avatar`: a photo over the initials, always next to the name.
+- `HelpfulButton`: the vote on a clip or a comment; filled and `accent` when you voted.
+- `Comments` (clip page): newest first, one level of replies. Only coaches and admins get a role label.
+- `ClipList` (feed and profiles): one page of clips to play and, for coaches, to pick.
+- `BeforeAfter` (member profiles): two pinned clips side by side, stacked on a phone. Choosing them happens on the clip list, with a bar that stays in sight.
+- `ThanksSection` (coach profiles): short public thank-yous, the viewer's own first.
+- `ReviewText`: a review to read, on the submission page and on the clip's page when it is shared.
 - `Pager`: previous and next page of a list.
 - `Timeline` (submission page): a marker per note under the video. Overlapping labels move down a row. The note being played is `accent` on the ruler and `selected` in the list.
 - `ClipDrawing` (submission page): the text (three lines at most) and drawing of the current note, over the video for two seconds of playback or while paused there. The text is hidden while that note is being edited. `DrawingBoard` is its editor; the tools sit under the video and replace its controls. Going to a note pauses the clip.
-- `ChatPanel` (submission page): a side bar at the right edge, a round button on phones, opens the chat in a window over the page. On wide screens the window covers the review, never the clip. A dot marks messages not seen in this browser.
+- `ChatPanel` (submission page): a round button in the bottom right corner opens the chat in a window over the page. On wide screens the window covers the review, never the clip. A dot marks messages not seen in this browser.
 - Notes are written right under the video (`NoteEditor`), opened by "Add note" and "Draw" next to the speed menu, so the clip stays in sight on a phone.
 - Times read `0:02.5`, always through `formatTime`.
 - `field` and `card` are CSS utilities for native inputs and boxes. `banner` is a large court green area with a light focus ring, `ruler` the decorative time ruler, and `buttonClass` styles a link as a button.

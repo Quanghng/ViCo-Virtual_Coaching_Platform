@@ -37,6 +37,10 @@ async def test_bucket_is_private_and_signed_urls_expire():
             assert (await http.get(f"{base}/{key}")).status_code == 403
             assert (await http.get(f"{base}/?list-type=2")).status_code == 403
             assert (await http.put(f"{base}/{key}x", content=b"x")).status_code == 403
+            sized = await storage.create_presigned_put(key, "text/plain", 60, size_bytes=5)
+            for body, status in ((b"probe", 200), (b"longer than signed", 403)):
+                put = await http.put(sized, content=body, headers={"Content-Type": "text/plain"})
+                assert put.status_code == status
 
             signed = await storage.create_presigned_get(key, 60)
             response = await http.get(signed)

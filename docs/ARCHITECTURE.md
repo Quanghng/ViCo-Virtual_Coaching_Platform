@@ -401,8 +401,13 @@ after a coach claims and reviews it.
 
 * `GET /api/v1/feed` lists feed clips, newest first, for any signed-in user (`limit` 1-50,
   default 20, `offset`, and `waiting=true` for only those without a coach), each with a five-minute signed thumbnail URL.
-* Any signed-in user can play a feed clip. The submission, its chat and its review stay
-  closed to them (`404`).
+  `person_id` keeps the clips that member posted or that coach reviewed. On their own list, members also get
+  the feed clips they made private (`is_public: false`). `following=true` keeps the clips posted or
+  reviewed by people the caller follows, and `sport` those with that tag. A coach's list starts with the
+  clips whose review is shared.
+* `GET /api/v1/feed/{submission_id}` returns one such clip, for its own page (`/feed/[submissionId]`).
+* Any signed-in user can play a feed clip. The submission and its chat stay
+  closed to them (`404`), and so does its review unless the member shares it.
 * `POST /api/v1/feed/{submission_id}/claim` makes the calling coach the clip's coach. An
   unapproved coach gets `403`. A guarded update lets one coach win; the others get `404`, as for
   any clip that is not in the feed. The conversation gets the coach in the same transaction, and
@@ -411,9 +416,49 @@ after a coach claims and reviews it.
   clip at any time. A private clip can be opened by its member, its coach and administrators, and
   cannot be claimed. New playback requests fail at once; a segment URL that is already signed works
   until it expires (five minutes at most).
+* **Shared reviews:** `is_review_public` on the same `PATCH` lets the member show the review, with its notes
+  and drawings, to everyone signed in (`GET /api/v1/reviews/{submission_id}`). It can be set before the
+  review is written, and the coach's page says so before they write. It needs a public clip (a check
+  constraint), so a clip sent to one coach cannot share its review, and making a clip private also
+  turns sharing off.
 * `DELETE /api/v1/feed/{submission_id}/claim` lets the coach give back a clip they claimed and have
   not reviewed; anything else is `404`. The submission gets a new conversation, so the next coach
   cannot read the earlier chat, which nobody but its member and administrators can still open.
+
+### Profiles
+
+`GET /api/v1/people/{id}` returns a member's or coach's public profile to any signed-in user, never the
+email. Unknown, inactive and admin accounts are `404`, and so is a coach waiting for approval, except to
+themselves. `numbers` is `null` until the first review. A member's numbers count only what the feed
+shows; a coach's count every review they gave. The clips come from the feed's `person_id` filter.
+`is_following` says whether the caller follows this person, `can_thank` whether this coach reviewed a clip of theirs.
+
+* **Before and after:** `PUT /api/v1/users/me/progress` pins two of the member's own public clips, replacing any
+  earlier pair; `DELETE` unpins. `GET /api/v1/people/{id}/progress` returns both, before first, or an empty
+  list if the caller may not watch one of them.
+* **Thanks:** `PUT /api/v1/people/{id}/thanks` leaves one public thank-you (280 characters) per member on a
+  coach's profile; writing again replaces it. Only members the coach reviewed can (`403`). `GET` lists the
+  caller's own first, then the newest. `DELETE .../thanks/{author_id}` is for the author, the coach and administrators.
+
+### Social features
+
+Everyone signed in can comment, vote and follow. Comments and votes follow the clip: once its member
+makes it private, only that member can still reach them here (`404` for everyone else).
+
+* **Comments:** `GET` and `POST /api/v1/feed/{submission_id}/comments`, `DELETE /api/v1/comments/{id}`.
+  Pages hold top-level comments, newest first, each with all its replies, oldest first. A reply to a
+  reply is `404`. The author, the clip's member and administrators can delete; replies go with their
+  comment. An author's `role` is `null` for a coach waiting for approval, so they get no "Coach" label.
+* **Helpful votes:** `PUT` and `DELETE` on `/api/v1/feed/{submission_id}/helpful` and
+  `/api/v1/comments/{id}/helpful`. One per person, enforced by the primary key; repeating is a no-op.
+* **Follows:** `PUT` and `DELETE /api/v1/people/{id}/follow`, for people whose profile the caller can see.
+* **Sport tags:** `submissions.sport` is `BADMINTON`, `GYM`, or `NULL` on clips from before the tags.
+  Another sport needs a migration, the `Sport` enum and `frontend/lib/sports.ts`.
+* **Photos:** the browser crops a photo to a 512px JPEG, which also drops its metadata. `POST
+  /api/v1/users/me/avatar` signs a PUT for that exact size (512 KB at most), and `PUT` on the same path
+  puts it to use after checking the object exists. Replacing or removing (`DELETE`) deletes the old
+  object. Photos are served by signed URLs, like thumbnails. An upload that is never confirmed stays in storage.
+* Comments, follows and thanks are limited to `RATE_LIMIT_SOCIAL_PER_USER` an hour each.
 
 ---
 
@@ -439,6 +484,7 @@ Storage keys are partitioned by role:
 
 * `media/{owner_id}/{asset_id}/source.<ext>` — client uploads; the only prefix that triggers the storage webhook.
 * `derived/{owner_id}/{asset_id}/...` — worker artifacts (HLS playlist, segments, thumbnail).
+* `avatars/{user_id}/{avatar_id}.jpg` — profile photos, uploaded by the browser and never processed (§6.4, "Photos").
 
 A media asset belongs to a submission or review depending on its purpose.
 
@@ -507,14 +553,17 @@ whether it was read. Rows are written by the service that handles the event, in 
 | `REVIEW_SUBMITTED`, `REVIEW_UPDATED` | The member |
 | `MESSAGE` | The other person in the chat |
 | `COACH_APPROVED`, `COACH_VERIFIED` | The coach |
+| `CLIP_COMMENTED` | The clip's member |
+| `COMMENT_REPLIED` | The author of the comment |
+| `NEW_FOLLOWER` | The person followed, if the follower has a public profile |
 
 * A new event replaces an unread notification of the same type on the same submission, so a burst of
-  messages is one entry. Message text is never copied into a notification.
+  messages is one entry. Followers each keep their own. Message and comment text is never copied into a notification.
 * A coach who gives a clip back loses its notifications along with their access to it.
 * `GET /api/v1/notifications` returns the caller's latest 30. `POST /api/v1/notifications/read` takes
   `ids` and ignores those of other users.
 * There is no separate SSE event: everything about a submission also sends `message_created`, on which
-  the client refetches. It also polls every minute, which is how coach approval arrives.
+  the client refetches. It also polls every minute, which is how coach approval, comments and followers arrive.
 * Old rows are not deleted yet.
 
 ---
@@ -1001,7 +1050,7 @@ real Amazon S3, SNS and CloudFront. The priority is now a public launch as soon 
 a finished product (decided 2026-12-22). The application works end to end in local development, so
 the current priority is the design of the whole interface (decided 2026-12-29): PLAN.md Phases
 D1-D3. D1 is done (`frontend/DESIGN.md`, tokens, shared components, role-based navigation); D2 is done (review workspace, timeline, list and upload; `docs/phase-D2-notes.md`); D3 is paused for the feed. Posting, watching, claiming, giving back and hiding feed clips is
-done, and so are in-app notifications (§6.9); reporting, hiding and blocking come next, then the rest of D3. The design phases change only the presentation layer in `frontend/`, not the
+done, and so are in-app notifications (§6.9), the profile page and social features (§6.4); profile editing, then reporting, hiding and blocking come next, then the rest of D3. The design phases change only the presentation layer in `frontend/`, not the
 boundaries, API contracts or data hooks described here. After that: Phases 10b-15 in order.
 Checkpoint 10 (domain, server and AWS resources, done by a human with `docs/deploy.md`) can be done
 during the design phases and must be finished before 10b. Work that doesn't serve the launch waits until after it.
@@ -1228,6 +1277,10 @@ Scope and acceptance checks for Iterations 6 and 7 are in `PLAN.md`.
 * [x] Feed: post a clip without a coach, watch it, claim it, give it back, make it private (migrations `a7c4e1f9b2d6`, `d3f8b6a1c9e4`, `test_feed.py`).
 * [x] In-app notifications: bell, list and toast (migration `e5b9c2d7f1a3`, `test_notifications.py`, `frontend/e2e/notifications.spec.ts`).
 * [x] Drawings on review annotations (migration `f7d2a8c4b1e6`, `test_review_shapes.py`, `test_submissions.py`, `frontend/e2e/submissions.spec.ts`).
+* [x] Profile page: `/people/[id]`, numbers, clips, names as links, "Send a clip" (`test_people.py`, `frontend/e2e/people.spec.ts`).
+* [x] Social features: comments, helpful votes, follows, sport tags, photos (migration `a8e3f5d1c7b2`, `test_social.py`, `frontend/e2e/social.spec.ts`).
+* [x] Shared reviews, before and after, thanks (migration `c4d9e2a7f1b8`, `test_social.py`, `frontend/e2e/people.spec.ts`).
+* [ ] Profile editing for members and the coach's switch for their numbers (next; see `PLAN.md`, "Profiles").
 * [ ] Feed moderation: reporting, hiding and blocking (current priority; required before the public launch).
 * [ ] Landing page, onboarding, remaining screens and accessibility (Phase D3; landing page and sign-up done).
 * [ ] Live verification and private pilot (Phase 10b).

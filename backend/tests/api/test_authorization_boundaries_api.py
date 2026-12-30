@@ -63,7 +63,10 @@ def _fill(path):
     return path.replace("{asset_id}", str(uuid.uuid4())).replace("{segment}", "x.ts") \
         .replace("{submission_id}", str(uuid.uuid4())) \
         .replace("{conversation_id}", str(uuid.uuid4())) \
-        .replace("{coach_id}", str(uuid.uuid4()))
+        .replace("{coach_id}", str(uuid.uuid4())) \
+        .replace("{person_id}", str(uuid.uuid4())) \
+        .replace("{comment_id}", str(uuid.uuid4())) \
+        .replace("{author_id}", str(uuid.uuid4()))
 
 
 ROUTES = sorted(set(_routes()) - PUBLIC)

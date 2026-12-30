@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ArrowLeft, CircleCheck, CircleDashed, LoaderCircle, RefreshCw } from "lucide-react";
+import { ArrowLeft, CircleCheck, CircleDashed, LoaderCircle } from "lucide-react";
 
-import { Button } from "@/components/Button";
+import { Button, buttonClass } from "@/components/Button";
 import { Message } from "@/components/Message";
+import { PersonLink } from "@/components/PersonLink";
 import { StatusBadge } from "@/components/StatusBadge";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { MediaUploader } from "@/app/upload/_components/MediaUploader";
@@ -16,7 +17,7 @@ import { ReviewPanel } from "@/app/submissions/_components/ReviewPanel";
 import { Timeline } from "@/app/submissions/_components/Timeline";
 import type { Submission, SubmissionStatus } from "@/lib/api/types";
 import { useCurrentUser } from "@/lib/hooks/useCurrentUser";
-import { releaseErrorMessage, useReleaseClip, useSetClipPublic } from "@/lib/hooks/useFeed";
+import { releaseErrorMessage, useReleaseClip, useSetVisibility } from "@/lib/hooks/useFeed";
 import { useReview } from "@/lib/hooks/useReview";
 import { submissionErrorMessage, useSubmission } from "@/lib/hooks/useSubmissions";
 
@@ -46,17 +47,30 @@ function ClipProgress({ status }: { status: SubmissionStatus }) {
 
 /** Who can watch a feed clip, with the switch for its member. */
 function FeedVisibility({ submission, userId }: { submission: Submission; userId: string }) {
-  const change = useSetClipPublic(userId, submission.id);
+  const change = useSetVisibility(userId, submission.id);
   const shown = submission.is_public;
+  const shared = submission.is_review_public;
+  const reviewed = submission.status === "REVIEWED";
   return (
     <section aria-label="Who can watch" className="card space-y-3">
       <p className="text-muted">
         {shown
-          ? "This clip is public: everyone signed in to ViCo can watch it in the feed. The feedback and the chat are not shown there."
+          ? "This clip is public: everyone signed in to ViCo can watch it in the feed and comment on it. The chat is never shown there."
           : `This clip is private: only you, ${submission.coach_id ? "your coach" : "the coach who picks it"} and the administrators can watch it.`}
         {!submission.coach_id && (shown ? " When a coach picks it, the review and the chat open here." : " Coaches can't pick it until you make it public.")}
       </p>
-      <Button disabled={change.isPending} onClick={() => change.mutate(!shown)}>{change.isPending ? "Saving..." : shown ? "Make private" : "Make public"}</Button>
+      {shown && (
+        <p className="text-muted">
+          {shared
+            ? `${reviewed ? "Your review is public" : "Your review will be public once it is written"}: everyone signed in can read the feedback with its notes and drawings, on the clip and on your coach's profile.`
+            : `${reviewed ? "Your review is private" : "Your review will be private"}. You can share it, with its notes and drawings, so others see it on the clip and on your coach's profile.`}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-3">
+        <Button disabled={change.isPending} onClick={() => change.mutate({ is_public: !shown })}>{shown ? "Make private" : "Make public"}</Button>
+        {shown && <Button disabled={change.isPending} onClick={() => change.mutate({ is_review_public: !shared })}>{shared ? "Stop sharing the review" : "Share the review"}</Button>}
+        {["READY", "REVIEWED"].includes(submission.status) && <Link href={`/feed/${submission.id}`} className={buttonClass()}>See comments</Link>}
+      </div>
       {change.isError && <Message tone="error" className="text-sm">{submissionErrorMessage(change.error)}</Message>}
     </section>
   );
@@ -104,8 +118,8 @@ export function SubmissionDetail({ submissionId }: { submissionId: string }) {
       <div className="min-w-0">
         <h1 className="wrap-break-word">{submission.title}</h1>
         <p className="mt-2 flex flex-wrap items-center gap-x-1.5 wrap-break-word text-muted">
-          From <span className="text-foreground">{submission.member_name ?? "Unnamed member"}</span>
-          to <span className="text-foreground">{submission.coach_id ? submission.coach_name ?? "Unnamed coach" : submission.is_public ? "the feed" : "no coach yet"}</span>
+          From <PersonLink id={submission.member_id}>{submission.member_name ?? "Unnamed member"}</PersonLink>
+          to {submission.coach_id ? <PersonLink id={submission.coach_id}>{submission.coach_name ?? "Unnamed coach"}</PersonLink> : <span className="text-foreground">{submission.is_public ? "the feed" : "no coach yet"}</span>}
           {submission.coach_is_verified && <span className="flex text-foreground"><VerifiedBadge /></span>}
         </p>
         <p className="mt-1 text-sm text-muted">Created <time dateTime={submission.created_at}>{new Date(submission.created_at).toLocaleDateString(undefined, { dateStyle: "medium" })}</time></p>
@@ -116,15 +130,19 @@ export function SubmissionDetail({ submissionId }: { submissionId: string }) {
 
   return (
     <>
-      <div className="mb-4 flex items-center justify-between gap-4">
+      <div className="mb-4">
         <Link href="/submissions" className="inline-flex min-h-11 items-center gap-2 text-sm font-medium underline-offset-4 hover:underline"><ArrowLeft size={18} aria-hidden="true" />Submissions</Link>
-        <Button variant="icon" aria-label="Refresh submission" title="Refresh submission" disabled={query.isFetching} onClick={() => void query.refetch()}><RefreshCw size={18} aria-hidden="true" /></Button>
       </div>
       {query.isPending && <p role="status">Loading submission...</p>}
-      {query.isError && <Message tone="error">{submissionErrorMessage(query.error)}</Message>}
+      {query.isError && (
+        <div className="space-y-3">
+          <Message tone="error">{submissionErrorMessage(query.error)}</Message>
+          <Button disabled={query.isFetching} onClick={() => void query.refetch()}>Try again</Button>
+        </div>
+      )}
       {submission && !query.isError && (
-        // The bottom padding on phones lets the end of the page scroll clear of the chat button.
-        <div className={submission.coach_id ? "grid gap-8 pb-20 md:grid-cols-[minmax(0,1fr)_3.5rem] md:pb-0 xl:grid-cols-[minmax(0,1fr)_22rem_3.5rem]" : "mx-auto max-w-5xl"}>
+        // The bottom padding lets the end of the page scroll clear of the chat button.
+        <div className={submission.coach_id ? "grid gap-8 pb-20 xl:grid-cols-[minmax(0,1fr)_22rem]" : "mx-auto max-w-5xl"}>
           <div className="min-w-0 space-y-6">
             {!playable && header}
             {asset && playable && (
@@ -142,12 +160,17 @@ export function SubmissionDetail({ submissionId }: { submissionId: string }) {
           </div>
           {submission.coach_id && (
             <>
-              <div className="min-w-0 md:col-start-1 xl:col-start-2">
+              <div className="min-w-0">
+                {submission.coach_id === userId && submission.is_public !== null && (
+                  <p className="card mb-6 text-sm">
+                    {submission.is_review_public
+                      ? `${submission.member_name ?? "The member"} shares this review: everyone signed in can read it, with your name, notes and drawings.`
+                      : `${submission.member_name ?? "The member"} can make this review public at any time, with your name, notes and drawings.`}
+                  </p>
+                )}
                 <ReviewPanel submissionId={submission.id} submissionStatus={submission.status} coachId={submission.coach_id} user={user.data} coachName={submission.coach_name} video={video} playerActions={playerActions} onDraftTimes={setDraftTimes} onDrawing={setDrawing} />
               </div>
-              <div className="md:col-start-2 md:row-span-2 md:row-start-1 xl:col-start-3 xl:row-span-1">
-                <ChatPanel key={submission.conversation_id} conversationId={submission.conversation_id} userId={user.data.id} coachName={submission.coach_name} />
-              </div>
+              <ChatPanel key={submission.conversation_id} conversationId={submission.conversation_id} userId={user.data.id} coachName={submission.coach_name} />
             </>
           )}
         </div>

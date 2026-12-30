@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import select, update
+from sqlalchemy import ColumnElement, Select, and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -8,34 +8,89 @@ from app.models.coach_profile import CoachProfile
 from app.models.conversation import Conversation
 from app.models.message import Message, MessageType
 from app.models.notification import NotificationType
-from app.models.submission import Submission, SubmissionStatus
+from app.models.social import Follow
+from app.models.submission import Sport, Submission, SubmissionStatus
 from app.models.user import User
 from app.services import message_service, notification_service, submission_service
 from app.services.coach_service import SELECTABLE, CoachNotApproved
 from app.services.submission_service import SubmissionNotFound
 
 # Who may watch a clip here must match `playback_service.get_playable_asset`.
+PLAYABLE = Submission.status.in_((SubmissionStatus.READY, SubmissionStatus.REVIEWED))
 IN_FEED = (
     Submission.is_public.is_(True),
-    Submission.status.in_((SubmissionStatus.READY, SubmissionStatus.REVIEWED)),
+    PLAYABLE,
     Submission.member.has(User.is_active.is_(True)),
 )
 WAITING = Submission.coach_id.is_(None)
+FOR_FEED_ITEM = (
+    selectinload(Submission.media_asset),
+    selectinload(Submission.member),
+    selectinload(Submission.coach),
+)
+
+
+def watchable(viewer: User) -> ColumnElement[bool]:
+    """Feed clips, and those the viewer posted and then made private."""
+    own = and_(Submission.member_id == viewer.id, Submission.is_public.is_not(None), PLAYABLE)
+    return or_(own, and_(*IN_FEED))
+
+
+def _by(people: list[uuid.UUID] | Select[tuple[uuid.UUID]]) -> ColumnElement[bool]:
+    """Posted by a member or reviewed by a coach."""
+    return or_(
+        Submission.member_id.in_(people),
+        and_(Submission.coach_id.in_(people), Submission.status == SubmissionStatus.REVIEWED),
+    )
+
+
+async def get_clip(db: AsyncSession, viewer: User, submission_id: uuid.UUID) -> Submission:
+    clip = await db.scalar(
+        select(Submission)
+        .where(Submission.id == submission_id, watchable(viewer))
+        .options(*FOR_FEED_ITEM)
+    )
+    if clip is None:
+        raise SubmissionNotFound
+    return clip
 
 
 async def list_feed(
-    db: AsyncSession, *, waiting: bool, limit: int, offset: int
+    db: AsyncSession,
+    viewer: User,
+    *,
+    waiting: bool,
+    person_id: uuid.UUID | None,
+    following: bool = False,
+    sport: Sport | None = None,
+    limit: int,
+    offset: int,
 ) -> list[Submission]:
-    """`waiting` leaves out the clips that already have a coach."""
+    """`waiting` leaves out the clips that already have a coach.
+
+    `person_id` keeps the clips a member posted or a coach reviewed. On their own list, members
+    also get the clips they posted and then made private. `following` keeps the clips of
+    everyone the viewer follows. A coach's list starts with the reviews everyone can read.
+    """
+    where = [*IN_FEED]
+    order = [Submission.created_at.desc(), Submission.id.desc()]
+    if person_id is not None:
+        if person_id == viewer.id:
+            where = [watchable(viewer)]
+        where.append(_by([person_id]))
+        shared = and_(Submission.coach_id == person_id, Submission.is_review_public)
+        order.insert(0, func.coalesce(shared, False).desc())
+    if following:
+        where.append(_by(select(Follow.followed_id).where(Follow.follower_id == viewer.id)))
+    if sport is not None:
+        where.append(Submission.sport == sport)
+    if waiting:
+        where.append(WAITING)
     result = await db.scalars(
         select(Submission)
-        .where(*IN_FEED, *((WAITING,) if waiting else ()))
-        .options(
-            selectinload(Submission.media_asset),
-            selectinload(Submission.member),
-            selectinload(Submission.coach),
-        )
-        .order_by(Submission.created_at.desc(), Submission.id.desc())
+        .where(*where)
+        .options(*FOR_FEED_ITEM)
+        .order_by(*order)
         .limit(limit)
         .offset(offset)
     )

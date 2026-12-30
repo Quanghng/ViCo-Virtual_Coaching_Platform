@@ -7,12 +7,43 @@ export interface User {
   full_name: string | null;
   role: UserRole;
   is_active: boolean;
+  /** Only for the signed-in user; null without a photo. */
+  avatar_url?: string | null;
 }
 
 /** Mirrors the backend `UserAdminRead` Pydantic schema. */
 export interface AdminUser extends User {
   is_approved_coach: boolean;
   is_verified_coach: boolean;
+}
+
+/** Mirrors the backend `PersonRead` Pydantic schema. */
+export interface Person {
+  id: string;
+  full_name: string | null;
+  role: "MEMBER" | "COACH";
+  joined_at: string;
+  level: string | null;
+  goals: string | null;
+  specialization: string | null;
+  bio: string | null;
+  is_approved: boolean;
+  is_verified: boolean;
+  avatar_url: string | null;
+  is_following: boolean;
+  /** Whether this coach gave you feedback. */
+  can_thank: boolean;
+  /** null until the first review. `reviews` were given by a coach or received by a member. */
+  numbers: { reviews: number; people_helped: number | null; clips_posted: number | null } | null;
+}
+
+/** Mirrors the backend `ThanksRead` Pydantic schema. */
+export interface Thanks {
+  author_id: string;
+  author_name: string | null;
+  author_avatar_url: string | null;
+  content: string;
+  created_at: string;
 }
 
 /** Mirrors the backend `CoachRead` Pydantic schema. */
@@ -84,16 +115,21 @@ export interface Submission {
   title: string;
   /** Whether a feed clip is shown in the feed; null for a clip sent to one coach. */
   is_public: boolean | null;
+  /** Whether the member shows the review with the public clip. */
+  is_review_public: boolean;
   status: SubmissionStatus;
   created_at: string;
   updated_at: string;
   media_asset: MediaAsset | null;
 }
 
+export type Sport = "BADMINTON" | "GYM";
+
 export interface SubmissionCreate {
   /** null posts the clip to the feed. */
   coach_id: string | null;
   title: string;
+  sport: Sport;
 }
 
 /** Mirrors the backend `FeedItem` Pydantic schema. */
@@ -102,14 +138,43 @@ export interface FeedItem {
   media_asset_id: string;
   member_id: string;
   member_name: string | null;
+  member_avatar_url: string | null;
   /** null while the clip waits for a coach. */
   coach_id: string | null;
   coach_name: string | null;
   title: string;
+  /** null on clips from before sport tags. */
+  sport: Sport | null;
+  /** false only for your own private clips, on your own profile. */
+  is_public: boolean;
+  /** Whether everyone can read the review. */
+  is_review_public: boolean;
   status: SubmissionStatus;
   created_at: string;
   duration_seconds: number | null;
   thumbnail_url: string | null;
+  helpful_count: number;
+  /** Whether you voted. */
+  is_helpful: boolean;
+  comment_count: number;
+}
+
+/** Mirrors the backend `CommentRead` Pydantic schema. */
+export interface Comment {
+  id: string;
+  author: {
+    id: string;
+    full_name: string | null;
+    /** null for a coach waiting for approval, who has no public profile. */
+    role: UserRole | null;
+    avatar_url: string | null;
+  };
+  content: string;
+  created_at: string;
+  helpful_count: number;
+  is_helpful: boolean;
+  /** Always empty on a reply. */
+  replies: Comment[];
 }
 
 export interface AnnotationShape {
@@ -206,14 +271,18 @@ export type NotificationType =
   | "REVIEW_SUBMITTED"
   | "REVIEW_UPDATED"
   | "COACH_APPROVED"
-  | "COACH_VERIFIED";
+  | "COACH_VERIFIED"
+  | "CLIP_COMMENTED"
+  | "COMMENT_REPLIED"
+  | "NEW_FOLLOWER";
 
 /** Mirrors the backend `NotificationRead` Pydantic schema. */
 export interface Notification {
   id: string;
   type: NotificationType;
+  actor_id: string | null;
   actor_name: string | null;
-  /** null for the COACH_* types. */
+  /** null for the COACH_* types and NEW_FOLLOWER. */
   submission_id: string | null;
   submission_title: string | null;
   is_read: boolean;

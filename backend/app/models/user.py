@@ -38,6 +38,7 @@ class User(Base, TimestampMixin):
         default=UserRole.MEMBER,
         nullable=False,
     )
+    avatar_key: Mapped[str | None] = mapped_column(String(1024))
     is_active: Mapped[bool] = mapped_column(default=True, nullable=False)
 
     __table_args__ = (Index("ix_users_email_lower", func.lower(email), unique=True),)

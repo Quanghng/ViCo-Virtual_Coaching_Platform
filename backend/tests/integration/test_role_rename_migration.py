@@ -44,6 +44,18 @@ ROLE_NAMES = """
 """
 
 
+# Tables that do not exist yet at this migration.
+ADDED_LATER = {
+    "notifications",
+    "comments",
+    "clip_votes",
+    "comment_votes",
+    "follows",
+    "progress_pins",
+    "thanks",
+}
+
+
 async def test_role_rename_keeps_existing_data(submission_api, database_url):  # noqa: F811
     client, sessions, users, _ = submission_api
     coach, member = authorization(users["coach"]), authorization(users["member"])
@@ -85,7 +97,7 @@ async def test_role_rename_keeps_existing_data(submission_api, database_url):  #
                     )
                 ]
                 for table in Base.metadata.sorted_tables
-                if table.name != "notifications"  # added after this migration
+                if table.name not in ADDED_LATER
             }
 
     async def scalars(statement, **params):

@@ -23,6 +23,9 @@ class NotificationType(str, enum.Enum):
     REVIEW_UPDATED = "REVIEW_UPDATED"
     COACH_APPROVED = "COACH_APPROVED"
     COACH_VERIFIED = "COACH_VERIFIED"
+    CLIP_COMMENTED = "CLIP_COMMENTED"
+    COMMENT_REPLIED = "COMMENT_REPLIED"
+    NEW_FOLLOWER = "NEW_FOLLOWER"
 
 
 class Notification(Base):
@@ -40,7 +43,7 @@ class Notification(Base):
     actor_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )
-    # NULL for the COACH_* types.
+    # NULL for the COACH_* types and NEW_FOLLOWER.
     submission_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("submissions.id", ondelete="CASCADE")
     )

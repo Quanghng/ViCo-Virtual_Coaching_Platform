@@ -10,7 +10,12 @@ from app.models.notification import NotificationType
 from app.models.review import Review, ReviewAnnotation
 from app.models.submission import Submission, SubmissionStatus
 from app.models.user import User, UserRole
-from app.services import message_service, notification_service, submission_service
+from app.services import (
+    feed_service,
+    message_service,
+    notification_service,
+    submission_service,
+)
 
 UPDATED_MESSAGE = "The review was updated."
 
@@ -163,7 +168,16 @@ async def update_review(
 async def get_review(
     db: AsyncSession, user: User, submission_id: uuid.UUID
 ) -> Review:
-    await submission_service.get_submission(db, user, submission_id)
+    """For the people on the submission, and for everyone while its member shares it."""
+    shared = await db.scalar(
+        select(Submission.id).where(
+            Submission.id == submission_id,
+            Submission.is_review_public.is_(True),
+            *feed_service.IN_FEED,
+        )
+    )
+    if shared is None:
+        await submission_service.get_submission(db, user, submission_id)
     review = await db.scalar(
         select(Review)
         .options(selectinload(Review.annotations))

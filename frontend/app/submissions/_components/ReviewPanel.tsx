@@ -307,6 +307,17 @@ function NoteList({ annotations, video }: { annotations: ReviewAnnotation[]; vid
   );
 }
 
+/** The feedback and its notes, to read. */
+export function ReviewText({ review, coachName, video }: { review: Review; coachName?: string | null; video: HTMLVideoElement | null }) {
+  return (
+    <div className="mt-1 space-y-4">
+      <p className="text-sm text-muted">{coachName && `${coachName}, `}<time dateTime={review.created_at}>{new Date(review.created_at).toLocaleDateString(undefined, { dateStyle: "medium" })}</time></p>
+      <p className="whitespace-pre-wrap wrap-break-word">{review.feedback}</p>
+      {review.annotations.length > 0 && <NoteList annotations={review.annotations} video={video} />}
+    </div>
+  );
+}
+
 export function ReviewPanel({ submissionId, submissionStatus, coachId, user, coachName, video = null, onDraftTimes, playerActions = null, onDrawing }: ReviewPanelProps) {
   const reviewQuery = useReview(user.id, submissionId);
   const createReview = useCreateReview(user.id, submissionId);
@@ -347,13 +358,7 @@ export function ReviewPanel({ submissionId, submissionStatus, coachId, user, coa
       {review && isAssignedCoach && !editing && video && playerActions && (
         <NoteActions video={video} container={playerActions} times={review.annotations.map((note) => toTenth(note.timestamp_seconds))} onOpen={edit} />
       )}
-      {review && !editing && (
-        <div className="mt-1 space-y-4">
-          <p className="text-sm text-muted">{coachName && `${coachName}, `}<time dateTime={review.created_at}>{new Date(review.created_at).toLocaleDateString(undefined, { dateStyle: "medium" })}</time></p>
-          <p className="whitespace-pre-wrap wrap-break-word">{review.feedback}</p>
-          {review.annotations.length > 0 && <NoteList annotations={review.annotations} video={video} />}
-        </div>
-      )}
+      {review && !editing && <ReviewText review={review} coachName={coachName} video={video} />}
       {review && editing && (
         <ReviewForm
           key="edit"

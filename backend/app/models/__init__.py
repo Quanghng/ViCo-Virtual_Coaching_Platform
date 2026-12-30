@@ -6,13 +6,25 @@ from app.models.member_profile import MemberProfile
 from app.models.message import Message, MessageType
 from app.models.notification import Notification, NotificationType
 from app.models.review import Review, ReviewAnnotation
-from app.models.submission import Submission, SubmissionStatus
+from app.models.social import (
+    ClipVote,
+    Comment,
+    CommentVote,
+    Follow,
+    ProgressPin,
+    Thanks,
+)
+from app.models.submission import Sport, Submission, SubmissionStatus
 from app.models.user import User, UserRole
 
 __all__ = [
     "Base",
+    "ClipVote",
     "CoachProfile",
+    "Comment",
+    "CommentVote",
     "Conversation",
+    "Follow",
     "MediaAsset",
     "MediaAssetStatus",
     "MemberProfile",
@@ -20,10 +32,13 @@ __all__ = [
     "MessageType",
     "Notification",
     "NotificationType",
+    "ProgressPin",
     "Review",
     "ReviewAnnotation",
+    "Sport",
     "Submission",
     "SubmissionStatus",
+    "Thanks",
     "User",
     "UserRole",
 ]

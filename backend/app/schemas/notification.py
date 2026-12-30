@@ -11,6 +11,7 @@ class NotificationRead(BaseModel):
 
     id: uuid.UUID
     type: NotificationType
+    actor_id: uuid.UUID | None
     actor_name: str | None
     submission_id: uuid.UUID | None
     submission_title: str | None

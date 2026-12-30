@@ -17,7 +17,7 @@ from tests.integration.test_submissions import (  # noqa: F401 - fixtures
 pytestmark = pytest.mark.anyio
 
 
-async def post_clip(api, coach=None, *, ready=True):
+async def post_clip(api, coach=None, *, ready=True, sport=None):
     """Returns (submission id, asset id)."""
     client, sessions, users, storage = api
     storage.create_presigned_get.return_value = "https://storage.example/signed"
@@ -25,7 +25,11 @@ async def post_clip(api, coach=None, *, ready=True):
     draft = await client.post(
         "/api/v1/submissions",
         headers=member,
-        json={"coach_id": str(users[coach].id) if coach else None, "title": "Smash"},
+        json={
+            "coach_id": str(users[coach].id) if coach else None,
+            "title": "Smash",
+            "sport": sport,
+        },
     )
     assert draft.status_code == 201, draft.text
     submission_id = draft.json()["id"]

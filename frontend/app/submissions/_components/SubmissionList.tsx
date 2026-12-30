@@ -10,19 +10,21 @@ import { Message } from "@/components/Message";
 import { Pager } from "@/components/Pager";
 import { StatusBadge } from "@/components/StatusBadge";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
-import type { SubmissionStatus } from "@/lib/api/types";
+import type { Sport, SubmissionStatus } from "@/lib/api/types";
 import { useCurrentUser } from "@/lib/hooks/useCurrentUser";
 import { SUBMISSION_PAGE_SIZE, submissionErrorMessage, submissionStatusLabels, useCreateSubmission, useSubmissions } from "@/lib/hooks/useSubmissions";
 import { coachErrorMessage, useCoaches } from "@/lib/hooks/useCoaches";
+import { sportLabels } from "@/lib/sports";
 
-export function SubmissionList() {
+export function SubmissionList({ initialCoachId = "" }: { initialCoachId?: string }) {
   const user = useCurrentUser();
   const userId = user.isError ? undefined : user.data?.id;
   const [status, setStatus] = useState<SubmissionStatus | "">("");
   const [offset, setOffset] = useState(0);
   const [title, setTitle] = useState("");
+  const [sport, setSport] = useState<Sport>("BADMINTON");
   const [toFeed, setToFeed] = useState(false);
-  const [coachId, setCoachId] = useState("");
+  const [coachId, setCoachId] = useState(initialCoachId);
   const submissions = useSubmissions(userId, status, offset);
   const create = useCreateSubmission(userId);
   const coaches = useCoaches(user.data?.role === "MEMBER" ? userId : undefined);
@@ -34,7 +36,7 @@ export function SubmissionList() {
     event.preventDefault();
     if (create.isPending || !canCreate) return;
     try {
-      const submission = await create.mutateAsync({ title: title.trim(), coach_id: toFeed ? null : coach!.id });
+      const submission = await create.mutateAsync({ title: title.trim(), coach_id: toFeed ? null : coach!.id, sport });
       router.push(`/submissions/${submission.id}`);
     } catch {
       return;
@@ -99,7 +101,13 @@ export function SubmissionList() {
             <form onSubmit={handleCreate} className="grid gap-4">
               <div className="min-w-0">
                 <label htmlFor="submission-title" className="mb-1 block text-sm font-medium">Title</label>
-                <input id="submission-title" required maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} disabled={create.isPending} className="w-full field" />
+                <input id="submission-title" autoFocus={!!initialCoachId} required maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} disabled={create.isPending} className="w-full field" />
+              </div>
+              <div className="min-w-0">
+                <label htmlFor="sport" className="mb-1 block text-sm font-medium">Sport</label>
+                <select id="sport" value={sport} onChange={(event) => setSport(event.target.value as Sport)} disabled={create.isPending} className="w-full field">
+                  {Object.entries(sportLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
               </div>
               <fieldset disabled={create.isPending}>
                 <legend className="mb-1 text-sm font-medium">Who gets it</legend>
@@ -107,7 +115,7 @@ export function SubmissionList() {
                 <label className="flex min-h-11 items-center gap-3"><input type="radio" name="destination" className="size-5 accent-accent" checked={toFeed} onChange={() => setToFeed(true)} />The feed</label>
               </fieldset>
               {toFeed ? (
-                <p className="text-sm text-muted">Everyone signed in to ViCo can watch the clip and see your name, also after a coach reviews it. You can make it private at any time. The feedback and the chat stay between you, your coach and the administrators.</p>
+                <p className="text-sm text-muted">Everyone signed in to ViCo can watch the clip, comment on it and see your name, also after a coach reviews it. You can make it private at any time. The chat stays between you, your coach and the administrators, and so does the feedback unless you share it.</p>
               ) : (
                 <div className="min-w-0">
                   <label htmlFor="coach" className="mb-1 block text-sm font-medium">Coach</label>

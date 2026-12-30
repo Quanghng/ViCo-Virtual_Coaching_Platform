@@ -26,7 +26,7 @@ vi.mock("@/lib/hooks/useSubmissions", async (importOriginal) => ({
   useSubmissions: mocks.list, useSubmission: mocks.detail, useCreateSubmission: mocks.create,
 }));
 vi.mock("@/lib/hooks/useFeed", () => ({
-  useSetClipPublic: () => ({ mutate: mocks.setPublic }), useReleaseClip: () => ({ mutate: mocks.release }), releaseErrorMessage: () => "",
+  useSetVisibility: () => ({ mutate: mocks.setPublic }), useReleaseClip: () => ({ mutate: mocks.release }), releaseErrorMessage: () => "",
 }));
 vi.mock("@/lib/hooks/useCoaches", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/hooks/useCoaches")>(),
@@ -37,7 +37,7 @@ vi.mock("@/app/submissions/_components/MediaPlayer", () => ({ MediaPlayer: ({ as
 
 const submission: Submission = {
   id: "submission-id", member_id: "member", coach_id: "coach", member_name: "Cleo Member", coach_name: "Tia Coach", coach_is_verified: false, conversation_id: "conversation",
-  title: "Squat technique", is_public: null, status: "DRAFT", created_at: "2026-09-08T12:00:00Z", updated_at: "2026-09-08T12:00:00Z", media_asset: null,
+  title: "Squat technique", is_public: null, is_review_public: false, status: "DRAFT", created_at: "2026-09-08T12:00:00Z", updated_at: "2026-09-08T12:00:00Z", media_asset: null,
 };
 const create = vi.fn();
 
@@ -59,7 +59,7 @@ describe("submission screens", () => {
     expect(screen.getByText("Ten years of coaching.")).toBeTruthy();
     fireEvent.submit(screen.getByRole("button", { name: "Create submission" }).closest("form")!);
     await waitFor(() => expect(mocks.push).toHaveBeenCalledWith("/submissions/submission-id"));
-    expect(create).toHaveBeenCalledWith({ title: "Squat technique", coach_id: "coach" });
+    expect(create).toHaveBeenCalledWith({ title: "Squat technique", coach_id: "coach", sport: "BADMINTON" });
   });
 
   it("posts to the feed without a coach, and says who can watch", async () => {
@@ -69,7 +69,7 @@ describe("submission screens", () => {
     expect(screen.queryByLabelText("Coach")).toBeNull();
     expect(screen.getByText(/Everyone signed in to ViCo can watch/)).toBeTruthy();
     fireEvent.submit(screen.getByRole("button", { name: "Create submission" }).closest("form")!);
-    await waitFor(() => expect(create).toHaveBeenCalledWith({ title: "Smash", coach_id: null }));
+    await waitFor(() => expect(create).toHaveBeenCalledWith({ title: "Smash", coach_id: null, sport: "BADMINTON" }));
   });
 
   it("holds the review and the chat back until a coach picks the clip", () => {
@@ -92,7 +92,22 @@ describe("submission screens", () => {
     mocks.detail.mockReturnValue({ data: { ...submission, is_public: true, status: "REVIEWED" }, refetch: vi.fn() });
     render(<SubmissionDetail submissionId="submission-id" />);
     fireEvent.click(screen.getByRole("button", { name: "Make private" }));
-    expect(mocks.setPublic).toHaveBeenCalledWith(false);
+    expect(mocks.setPublic).toHaveBeenCalledWith({ is_public: false });
+    fireEvent.click(screen.getByRole("button", { name: "Share the review" }));
+    expect(mocks.setPublic).toHaveBeenLastCalledWith({ is_review_public: true });
+  });
+
+  it("tells the coach of a feed clip who can read the review", () => {
+    mocks.user.mockReturnValue({ data: { id: "coach", role: "COACH" } });
+    for (const [other, text] of [[{ is_public: true }, /can make this review public at any time/], [{ is_public: true, is_review_public: true }, /shares this review: everyone signed in/]] as const) {
+      mocks.detail.mockReturnValue({ data: { ...submission, ...other, status: "READY" }, refetch: vi.fn() });
+      const view = render(<SubmissionDetail submissionId="submission-id" />);
+      expect(screen.getByText(text)).toBeTruthy();
+      view.unmount();
+    }
+    mocks.detail.mockReturnValue({ data: submission, refetch: vi.fn() });
+    render(<SubmissionDetail submissionId="submission-id" />);
+    expect(screen.queryByText(/this review/)).toBeNull();
   });
 
   it("lets a coach give a picked clip back after confirming, until it is reviewed", () => {
@@ -185,11 +200,14 @@ describe("submission screens", () => {
   });
 
   it("hides stale detail and upload controls on access failure", () => {
-    mocks.detail.mockReturnValue({ data: submission, isError: true, error: { isAxiosError: true, response: { status: 404 } }, refetch: vi.fn() });
+    const refetch = vi.fn();
+    mocks.detail.mockReturnValue({ data: submission, isError: true, error: { isAxiosError: true, response: { status: 404 } }, refetch });
     render(<SubmissionDetail submissionId="submission-id" />);
     expect(screen.getByRole("alert").textContent).toContain("Submission not found");
     expect(screen.queryByText("Squat technique")).toBeNull();
     expect(screen.queryByTestId("uploader")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(refetch).toHaveBeenCalledOnce();
   });
 
   it.each(["MEMBER", "COACH", "ADMIN"])("shows a ready asset's player to an authorized %s", (role) => {

@@ -4,7 +4,7 @@ import type { Notification } from "../lib/api/types";
 
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString().replace("Z", "");
 const entry = (id: string, minutes: number, over: Partial<Notification>): Notification => ({
-  id, type: "MESSAGE", actor_name: "Tia Coach", submission_id: "s1", submission_title: "Backhand clear from the rear court", is_read: false, created_at: ago(minutes), ...over,
+  id, type: "MESSAGE", actor_id: "tia", actor_name: "Tia Coach", submission_id: "s1", submission_title: "Backhand clear from the rear court", is_read: false, created_at: ago(minutes), ...over,
 });
 
 async function mockApi(page: Page) {

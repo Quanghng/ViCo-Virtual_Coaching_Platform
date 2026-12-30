@@ -19,6 +19,8 @@ async def add(
 ) -> None:
     """Runs in the caller's transaction, so a notification exists only if its event does."""
     # An unread one is replaced: ten chat messages are one notification, not ten.
+    # Followers are told apart, as nothing else says who they are.
+    same_actor = [Notification.actor_id == actor_id] if type == NotificationType.NEW_FOLLOWER else []
     await db.execute(
         delete(Notification)
         .where(
@@ -26,6 +28,7 @@ async def add(
             Notification.type == type,
             Notification.submission_id.is_not_distinct_from(submission_id),
             Notification.is_read.is_(False),
+            *same_actor,
         )
         .execution_options(synchronize_session=False)
     )

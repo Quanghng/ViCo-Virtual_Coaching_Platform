@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { BadgeCheck, Bell, CircleAlert, CircleCheck, Hand, MessageCircle, NotebookPen, Undo2, UserCheck, Video, X, type LucideIcon } from "lucide-react";
+import { BadgeCheck, Bell, CircleAlert, CircleCheck, Hand, MessageCircle, MessageSquare, NotebookPen, Reply, Undo2, UserCheck, UserPlus, Video, X, type LucideIcon } from "lucide-react";
 
 import { Button } from "@/components/Button";
 import { Message } from "@/components/Message";
 import type { Notification, NotificationType } from "@/lib/api/types";
 import { useMarkNotificationsRead, useNotifications } from "@/lib/hooks/useNotifications";
 import { useRealtimeEvents } from "@/lib/hooks/useRealtimeEvents";
+import { timeAgo } from "@/lib/timeAgo";
 
 const TOAST_MS = 6_000;
 
@@ -24,31 +25,29 @@ const kinds: Record<NotificationType, { icon: LucideIcon; text: (name: string) =
   REVIEW_UPDATED: { icon: NotebookPen, text: (name) => `${name} updated their feedback` },
   COACH_APPROVED: { icon: UserCheck, text: () => "You are approved. Members can now send you clips" },
   COACH_VERIFIED: { icon: BadgeCheck, text: () => "You now have the Verified badge" },
+  CLIP_COMMENTED: { icon: MessageSquare, text: (name) => `${name} commented on your clip` },
+  COMMENT_REPLIED: { icon: Reply, text: (name) => `${name} replied to your comment` },
+  NEW_FOLLOWER: { icon: UserPlus, text: (name) => `${name} follows you now` },
 };
 
-/** The API sends UTC without a time zone. */
-function timeAgo(createdAt: string) {
-  const minutes = Math.floor((Date.now() - Date.parse(`${createdAt}Z`)) / 60_000);
-  if (minutes < 1) return "Just now";
-  const format = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
-  if (minutes < 60) return format.format(-minutes, "minute");
-  if (minutes < 60 * 24) return format.format(-Math.floor(minutes / 60), "hour");
-  return format.format(-Math.floor(minutes / (60 * 24)), "day");
+function hrefOf({ type, submission_id, actor_id }: Notification) {
+  if (type === "NEW_FOLLOWER") return `/people/${actor_id}`;
+  // Comments are on the clip's page in the feed, which is open to everyone.
+  if (type === "CLIP_COMMENTED" || type === "COMMENT_REPLIED") return `/feed/${submission_id}`;
+  return submission_id ? `/submissions/${submission_id}` : "/profile";
 }
 
 function Entry({ item, onOpen }: { item: Notification; onOpen: () => void }) {
   const { icon: Icon, text } = kinds[item.type];
   return (
-    <Link href={item.submission_id ? `/submissions/${item.submission_id}` : "/profile"} onClick={onOpen} className="flex min-w-0 flex-1 items-start gap-3 rounded-lg p-3 transition-colors hover:bg-panel">
+    <Link href={hrefOf(item)} onClick={onOpen} className="flex min-w-0 flex-1 items-start gap-3 rounded-lg p-3 transition-colors hover:bg-panel">
       <span className={`grid size-9 shrink-0 place-items-center rounded-full ${item.type === "CLIP_FAILED" ? "bg-panel text-danger" : item.is_read ? "bg-panel text-muted" : "bg-selected text-accent"}`}>
         <Icon size={18} aria-hidden="true" />
       </span>
       <span className="min-w-0 flex-1">
         <span className={`block wrap-break-word ${item.is_read ? "" : "font-semibold"}`}>{text(item.actor_name ?? "Someone")}</span>
-        <span className="flex gap-1.5 text-sm text-muted">
-          {item.submission_title && <><span className="truncate">{item.submission_title}</span><span aria-hidden="true">·</span></>}
-          <time dateTime={`${item.created_at}Z`} className="shrink-0">{timeAgo(item.created_at)}</time>
-        </span>
+        {item.submission_title && <span className="line-clamp-2 text-sm wrap-break-word"><span className="text-muted">Submission:</span> {item.submission_title}</span>}
+        <time dateTime={`${item.created_at}Z`} className="block text-sm text-muted">{timeAgo(item.created_at)}</time>
       </span>
       {!item.is_read && <span className="mt-2 size-2 shrink-0 rounded-full bg-accent"><span className="sr-only">Unread</span></span>}
     </Link>
@@ -80,7 +79,7 @@ function Toast({ items, onOpen }: { items: Notification[]; onOpen: (item: Notifi
       onMouseLeave={() => setHeld(false)}
       onFocus={() => setHeld(true)}
       onBlur={() => setHeld(false)}
-      className="flex items-start gap-1 rounded-xl border border-control bg-background p-1 transition duration-300 starting:translate-y-3 starting:opacity-0"
+      className="flex items-start gap-1 rounded-xl border border-control bg-background p-1 transition duration-300 starting:-translate-y-3 starting:opacity-0"
     >
       <Entry item={item} onOpen={() => { dismiss(); onOpen(item); }} />
       <button type="button" aria-label="Dismiss" title="Dismiss" onClick={dismiss} className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-lg text-muted hover:bg-panel"><X size={18} aria-hidden="true" /></button>
@@ -99,7 +98,7 @@ export function Notifications({ userId }: { userId: string }) {
 
   const items = query.data ?? [];
   const unread = items.filter((item) => !item.is_read);
-  const isHere = (item: Notification) => pathname === `/submissions/${item.submission_id}`;
+  const isHere = (item: Notification) => !!item.submission_id && pathname === hrefOf(item);
   const readHere = unread.filter(isHere).map((item) => item.id).join();
 
   // Being on the submission is reading it. A tab in the background waits for its refetch on focus.
@@ -147,13 +146,13 @@ export function Notifications({ userId }: { userId: string }) {
             <Button disabled={query.isFetching} onClick={() => void query.refetch()}>Try again</Button>
           </div>
         )}
-        {query.data?.length === 0 && <p className="p-3 pb-4 text-muted">Nothing yet. Messages, feedback and news about your clips will show up here.</p>}
+        {query.data?.length === 0 && <p className="p-3 pb-4 text-muted">Nothing yet. Messages, feedback, comments and news about your clips will show up here.</p>}
         <ul>
           {items.map((item) => <li key={item.id} className="flex"><Entry item={item} onOpen={() => { panel.current?.hidePopover(); openItem(item); }} /></li>)}
         </ul>
       </div>
       {/* Always present, so screen readers announce what is added to it. */}
-      <div aria-live="polite" className="fixed inset-x-4 top-18 z-50 sm:top-auto sm:right-8 sm:bottom-8 sm:left-auto sm:w-96">
+      <div aria-live="polite" className="fixed inset-x-4 top-18 z-50 sm:right-[max(2rem,calc(50vw-46rem))] sm:left-auto sm:w-96">
         {/* Remounts when the list closes, so what was in the list is not shown again. */}
         {query.data && !open && <Toast items={items.filter((item) => !isHere(item))} onOpen={openItem} />}
       </div>

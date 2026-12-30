@@ -4,10 +4,15 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 
 import { apiClient } from "@/lib/api/client";
-import type { FeedItem, Submission } from "@/lib/api/types";
+import type { FeedItem, Sport, Submission } from "@/lib/api/types";
 import { submissionDetailOptions, submissionErrorMessage } from "@/lib/hooks/useSubmissions";
 
 export const FEED_PAGE_SIZE = 20;
+
+/** The clip or comment after the viewer's vote changed. */
+export function withVote<T extends { helpful_count: number; is_helpful: boolean }>(item: T, on: boolean): T {
+  return item.is_helpful === on ? item : { ...item, is_helpful: on, helpful_count: item.helpful_count + (on ? 1 : -1) };
+}
 
 export function claimErrorMessage(error: unknown): string {
   if (isAxiosError(error)) {
@@ -20,16 +25,43 @@ export function claimErrorMessage(error: unknown): string {
   return "Could not reach the service. Please try again.";
 }
 
-export function useFeed(userId: string | undefined, waiting: boolean, offset: number) {
+/** `personId` keeps the clips that person posted or reviewed, `following` those of everyone the viewer follows. */
+export function useFeed(userId: string | undefined, { waiting = false, following = false, sport, personId, offset }: { waiting?: boolean; following?: boolean; sport?: Sport; personId?: string; offset: number }) {
   return useQuery({
-    queryKey: ["feed", userId, waiting, offset] as const,
+    queryKey: ["feed", userId, "list", waiting, following, sport, personId, offset] as const,
     queryFn: async ({ signal }) => {
-      const { data } = await apiClient.get<FeedItem[]>("/api/v1/feed", { params: { waiting, limit: FEED_PAGE_SIZE, offset }, signal });
+      const { data } = await apiClient.get<FeedItem[]>("/api/v1/feed", { params: { waiting, following, sport, person_id: personId, limit: FEED_PAGE_SIZE, offset }, signal });
       return data;
     },
     enabled: !!userId,
     retry: false,
     refetchOnMount: "always",
+  });
+}
+
+export function useClip(userId: string | undefined, submissionId: string) {
+  return useQuery({
+    queryKey: ["feed", userId, "clip", submissionId] as const,
+    queryFn: async ({ signal }) => {
+      const { data } = await apiClient.get<FeedItem>(`/api/v1/feed/${encodeURIComponent(submissionId)}`, { signal });
+      return data;
+    },
+    enabled: !!userId,
+    retry: false,
+    refetchOnMount: "always",
+  });
+}
+
+export function useVoteClip(userId: string, submissionId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (on: boolean) => { await apiClient[on ? "put" : "delete"](`/api/v1/feed/${encodeURIComponent(submissionId)}/helpful`); },
+    // No refetch: it would sign every picture again and reload them all.
+    onSuccess: (_, on) => {
+      const vote = (item: FeedItem) => item.submission_id === submissionId ? withVote(item, on) : item;
+      queryClient.setQueriesData<FeedItem[]>({ queryKey: ["feed", userId, "list"] }, (items) => items?.map(vote));
+      queryClient.setQueryData<FeedItem>(["feed", userId, "clip", submissionId], (item) => item && vote(item));
+    },
   });
 }
 
@@ -65,11 +97,11 @@ export function useReleaseClip(userId: string | undefined, submissionId: string)
   });
 }
 
-export function useSetClipPublic(userId: string | undefined, submissionId: string) {
+export function useSetVisibility(userId: string | undefined, submissionId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (isPublic: boolean) => {
-      const { data } = await apiClient.patch<Submission>(`/api/v1/submissions/${encodeURIComponent(submissionId)}`, { is_public: isPublic });
+    mutationFn: async (change: { is_public: boolean } | { is_review_public: boolean }) => {
+      const { data } = await apiClient.patch<Submission>(`/api/v1/submissions/${encodeURIComponent(submissionId)}`, change);
       return data;
     },
     onSuccess: (submission) => {

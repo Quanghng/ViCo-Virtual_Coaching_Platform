@@ -4,13 +4,13 @@ import type { FeedItem, UserRole } from "../lib/api/types";
 
 const thumbnail = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9"><rect width="16" height="9" fill="#3a6b52"/><path d="M0 7h16M8 0v9" stroke="#fff" stroke-width=".1"/></svg>`;
 const clip = (n: number, title: string): FeedItem => ({
-  submission_id: `s${n}`, media_asset_id: `a${n}`, member_id: `m${n}`, member_name: "Cleo Member", coach_id: null, coach_name: null, title, status: "READY",
-  created_at: "2026-12-29T12:00:00", duration_seconds: 12.5, thumbnail_url: `https://storage.example/${n}.svg`,
+  submission_id: `s${n}`, media_asset_id: `a${n}`, member_id: `m${n}`, member_name: "Cleo Member", coach_id: null, coach_name: null, title, is_public: true, is_review_public: false, status: "READY",
+  created_at: "2026-12-29T12:00:00", duration_seconds: 12.5, thumbnail_url: `https://storage.example/${n}.svg`, member_avatar_url: null, sport: "BADMINTON", helpful_count: 2, is_helpful: false, comment_count: 1,
 });
 
 async function mockApi(page: Page, role: UserRole, claimStatus = 200) {
   let feed: FeedItem[] = [clip(1, "Backhand clear from the rear court"), clip(2, "Smash"), { ...clip(3, "Net footwork"), coach_id: "other", coach_name: "Ana Coach", status: "REVIEWED" }];
-  let claimed: object = { id: "s2", member_id: "m2", coach_id: "me", member_name: "Cleo Member", coach_name: "Tia Coach", coach_is_verified: false, conversation_id: "c", title: "Smash", is_public: true, status: "READY", media_asset: null, created_at: "2026-12-29T12:00:00", updated_at: "2026-12-29T12:00:00" };
+  let claimed: object = { id: "s2", member_id: "m2", coach_id: "me", member_name: "Cleo Member", coach_name: "Tia Coach", coach_is_verified: false, conversation_id: "c", title: "Smash", is_public: true, is_review_public: false, status: "READY", media_asset: null, created_at: "2026-12-29T12:00:00", updated_at: "2026-12-29T12:00:00" };
   if (role === "MEMBER") claimed = { ...claimed, member_id: "me", coach_id: "other", status: "REVIEWED" };
   await page.route("https://storage.example/**", (route) => route.fulfill({ contentType: "image/svg+xml", body: thumbnail }));
   await page.route("**/api/v1/**", async (route) => {

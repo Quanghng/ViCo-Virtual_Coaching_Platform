@@ -15,7 +15,7 @@ Read `docs/ARCHITECTURE.md` before cross-service changes. If a request conflicts
 - FFmpeg and media processing live only in `worker/`. The worker never gets API endpoints, auth or DB access.
 - Every schema change needs an Alembic migration in `backend/alembic/versions/`.
 - Authorization is enforced in the backend. The frontend may hide UI but is never authoritative.
-- Buckets stay private. Storage keys: `media/{owner_id}/{asset_id}/source.<ext>` (client uploads, the only prefix that triggers the webhook) and `derived/{owner_id}/{asset_id}/...` (worker output).
+- Buckets stay private. Storage keys: `media/{owner_id}/{asset_id}/source.<ext>` (client uploads, the only prefix that triggers the webhook) `derived/{owner_id}/{asset_id}/...` (worker output) and `avatars/{user_id}/{avatar_id}.jpg` (browser uploads, no processing).
 - Browsers get application events over SSE (e.g. `media_updated`), never raw RabbitMQ payloads.
 
 ## Commands

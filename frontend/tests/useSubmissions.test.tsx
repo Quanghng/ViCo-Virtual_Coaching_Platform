@@ -79,7 +79,7 @@ describe("submission queries", () => {
     vi.mocked(apiClient.post).mockResolvedValue({ data: submission });
     const { wrapper, client } = setup();
     const { result } = renderHook(() => useCreateSubmission("member"), { wrapper });
-    const input = { coach_id: "coach", title: "Squat review" };
+    const input = { coach_id: "coach", title: "Squat review", sport: "BADMINTON" as const };
     await act(async () => { await result.current.mutateAsync(input); });
     expect(apiClient.post).toHaveBeenCalledWith("/api/v1/submissions", input);
     expect(client.getQueryData(submissionDetailOptions("member", "id").queryKey)).toEqual(submission);

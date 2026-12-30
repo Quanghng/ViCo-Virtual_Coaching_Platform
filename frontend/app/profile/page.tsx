@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 
 import { AuthForm } from "@/app/profile/_components/AuthForm";
+import { AvatarForm } from "@/app/profile/_components/AvatarForm";
 import { CoachProfileForm } from "@/app/profile/_components/CoachProfileForm";
 import { Button } from "@/components/Button";
 import { useLogout } from "@/lib/hooks/useAuth";
@@ -26,6 +27,7 @@ function Profile() {
         <p>Role: <strong>{roleLabels[user.role]}</strong></p>
         <Button onClick={logout}>Sign out</Button>
       </section>
+      <AvatarForm user={user} />
       {user.role === "COACH" && <CoachProfileForm key={user.id} userId={user.id} />}
     </main>
   );

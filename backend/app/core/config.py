@@ -71,6 +71,8 @@ class Settings(BaseSettings):
     RATE_LIMIT_LOGIN_PER_EMAIL: int = Field(default=70, ge=1)
     RATE_LIMIT_REGISTER_PER_IP: int = Field(default=20, ge=1)  # per hour
     RATE_LIMIT_UPLOADS_PER_USER: int = Field(default=30, ge=1)  # per hour
+    # Per hour, for comments and for follows separately.
+    RATE_LIMIT_SOCIAL_PER_USER: int = Field(default=60, ge=1)
 
     # RabbitMQ / aio-pika
     RABBITMQ_DEFAULT_USER: str = "acp_rabbit_user"

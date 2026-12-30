@@ -1,10 +1,10 @@
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Self
 
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, StringConstraints, model_validator
 
-from app.models.submission import SubmissionStatus
+from app.models.submission import Sport, SubmissionStatus
 from app.schemas.media import MediaAssetRead
 
 
@@ -16,12 +16,23 @@ class SubmissionCreate(BaseModel):
     title: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
     ]
+    sport: Sport | None = None
 
 
 class SubmissionVisibility(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    is_public: bool
+    # None leaves it as it is.
+    is_public: bool | None = None
+    is_review_public: bool | None = None
+
+    @model_validator(mode="after")
+    def check_change(self) -> Self:
+        if self.is_public is None and self.is_review_public is None:
+            raise ValueError("Nothing to change")
+        if self.is_public is False and self.is_review_public:
+            raise ValueError("The review of a private clip cannot be public")
+        return self
 
 
 class SubmissionRead(BaseModel):
@@ -36,6 +47,7 @@ class SubmissionRead(BaseModel):
     conversation_id: uuid.UUID
     title: str
     is_public: bool | None
+    is_review_public: bool
     status: SubmissionStatus
     created_at: datetime
     updated_at: datetime
