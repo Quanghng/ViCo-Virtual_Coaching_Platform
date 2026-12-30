@@ -63,14 +63,16 @@ export function MediaPlayer({ assetId, userId, autoPlay, ref, actionsRef, locked
       )}
       <div hidden={locked}>
         {children}
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <Button variant="icon" aria-label={playing ? "Pause" : "Play"} title={playing ? "Pause" : "Play"} onClick={togglePlay}>{playing ? <Pause size={18} aria-hidden="true" /> : <Play size={18} aria-hidden="true" />}</Button>
-          <Button variant="icon" aria-label="Back 5 seconds" title="Back 5 seconds" className="text-sm tabular-nums" onClick={() => skip(-5)}>-5s</Button>
-          <Button variant="icon" aria-label="Forward 5 seconds" title="Forward 5 seconds" className="text-sm tabular-nums" onClick={() => skip(5)}>+5s</Button>
-          <select aria-label="Speed" title="Speed" value={speed} onChange={(event) => changeSpeed(Number(event.target.value))} className="field">
-            {speeds.map((value) => <option key={value} value={value}>{value === 1 ? "Normal" : `${value}x`}</option>)}
-          </select>
-          <div ref={actionsRef} className="flex gap-2 empty:hidden" />
+        <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+          <div className="grid min-w-0 flex-4 grid-cols-[1fr_1fr_1fr_auto] gap-2">
+            <Button variant="icon" className="w-auto!" aria-label={playing ? "Pause" : "Play"} title={playing ? "Pause" : "Play"} onClick={togglePlay}>{playing ? <Pause size={18} aria-hidden="true" /> : <Play size={18} aria-hidden="true" />}<span className="hidden lg:inline">{playing ? "Pause" : "Play"}</span></Button>
+            <Button variant="icon" aria-label="Back 5 seconds" title="Back 5 seconds" className="w-auto! text-sm tabular-nums" onClick={() => skip(-5)}>-5s</Button>
+            <Button variant="icon" aria-label="Forward 5 seconds" title="Forward 5 seconds" className="w-auto! text-sm tabular-nums" onClick={() => skip(5)}>+5s</Button>
+            <select aria-label="Speed" title="Speed" value={speed} onChange={(event) => changeSpeed(Number(event.target.value))} className="field">
+              {speeds.map((value) => <option key={value} value={value}>{value === 1 ? "Normal" : `${value}x`}</option>)}
+            </select>
+          </div>
+          <div ref={actionsRef} className="grid shrink-0 grow grid-cols-2 gap-2 empty:hidden" />
         </div>
       </div>
     </div>

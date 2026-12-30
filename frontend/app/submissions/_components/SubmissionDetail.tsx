@@ -123,9 +123,9 @@ export function SubmissionDetail({ submissionId }: { submissionId: string }) {
       {query.isPending && <p role="status">Loading submission...</p>}
       {query.isError && <Message tone="error">{submissionErrorMessage(query.error)}</Message>}
       {submission && !query.isError && (
-        // The video comes first for phones and keyboards; on wide screens the review moves to its left.
-        <div className={submission.coach_id ? "grid gap-8 md:grid-cols-2 xl:grid-cols-[18rem_minmax(0,1fr)_18rem]" : "mx-auto max-w-4xl"}>
-          <div className={`min-w-0 space-y-6 ${submission.coach_id ? "md:col-span-2 xl:col-span-1 xl:col-start-2 xl:row-start-1" : ""}`}>
+        // The bottom padding on phones lets the end of the page scroll clear of the chat button.
+        <div className={submission.coach_id ? "grid gap-8 pb-20 md:grid-cols-[minmax(0,1fr)_3.5rem] md:pb-0 xl:grid-cols-[minmax(0,1fr)_22rem_3.5rem]" : "mx-auto max-w-5xl"}>
+          <div className="min-w-0 space-y-6">
             {!playable && header}
             {asset && playable && (
               <MediaPlayer key={`${userId}:${asset.id}`} ref={setVideo} actionsRef={setPlayerActions} locked={drawing} assetId={asset.id} userId={user.data.id}>
@@ -142,11 +142,11 @@ export function SubmissionDetail({ submissionId }: { submissionId: string }) {
           </div>
           {submission.coach_id && (
             <>
-              <div className="min-w-0 xl:col-start-1 xl:row-start-1">
+              <div className="min-w-0 md:col-start-1 xl:col-start-2">
                 <ReviewPanel submissionId={submission.id} submissionStatus={submission.status} coachId={submission.coach_id} user={user.data} coachName={submission.coach_name} video={video} playerActions={playerActions} onDraftTimes={setDraftTimes} onDrawing={setDrawing} />
               </div>
-              <div className="min-w-0 xl:col-start-3 xl:row-start-1">
-                <ChatPanel conversationId={submission.conversation_id} userId={user.data.id} coachName={submission.coach_name} />
+              <div className="md:col-start-2 md:row-span-2 md:row-start-1 xl:col-start-3 xl:row-span-1">
+                <ChatPanel key={submission.conversation_id} conversationId={submission.conversation_id} userId={user.data.id} coachName={submission.coach_name} />
               </div>
             </>
           )}

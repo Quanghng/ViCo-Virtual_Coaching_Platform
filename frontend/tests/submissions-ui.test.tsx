@@ -82,7 +82,7 @@ describe("submission screens", () => {
     render(<SubmissionDetail submissionId="submission-id" />);
     expect(screen.getByTestId("player")).toBeTruthy();
     expect(screen.getByText(/This clip is public/)).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: "Chat" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Chat" })).toBeNull();
   });
 
   it("lets the member make a feed clip private, but not a clip sent to one coach", () => {

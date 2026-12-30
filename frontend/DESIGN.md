@@ -45,6 +45,7 @@ Archivo for everything. `h1` and `h2` are styled globally (bold, 125% width), so
 - `Pager`: previous and next page of a list.
 - `Timeline` (submission page): a marker per note under the video. Overlapping labels move down a row. The note being played is cobalt on the ruler and `selected` in the list.
 - `ClipDrawing` (submission page): the text (three lines at most) and drawing of the current note, over the video for two seconds of playback or while paused there. The text is hidden while that note is being edited. `DrawingBoard` is its editor; the tools sit under the video and replace its controls. Going to a note pauses the clip.
+- `ChatPanel` (submission page): a side bar at the right edge, a round button on phones, opens the chat in a window over the page. On wide screens the window covers the review, never the clip. A dot marks messages not seen in this browser.
 - Notes are written right under the video (`NoteEditor`), opened by "Add note" and "Draw" next to the speed menu, so the clip stays in sight on a phone.
 - Times read `0:02.5`, always through `formatTime`.
 - `field` and `card` are CSS utilities for native inputs and boxes. `cobalt` is a large accent area with a light focus ring, `ruler` the decorative time ruler, and `buttonClass` styles a link as a button.

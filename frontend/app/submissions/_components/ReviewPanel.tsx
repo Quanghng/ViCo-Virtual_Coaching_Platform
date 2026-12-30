@@ -266,7 +266,7 @@ function ReviewForm({ initial, submitLabel, pending, error, onSubmit, onCancel, 
       </fieldset>
       {problem && !fromNote && <Message tone="error" className="text-sm">{problem}</Message>}
       <div className="flex gap-2">
-        <Button variant="primary" type="submit" disabled={pending || drawing}>{pending ? "Saving..." : submitLabel}</Button>
+        <Button variant="primary" type="submit" className="grow" disabled={pending || drawing}>{pending ? "Saving..." : submitLabel}</Button>
         {onCancel && <Button disabled={pending} onClick={onCancel}>Cancel</Button>}
       </div>
     </form>
@@ -280,10 +280,10 @@ function NoteEditor({ note, video, onChange, onDraw, onRemove, onDone }: { note:
       <textarea aria-label="Annotation" placeholder="What do you see at this moment?" autoFocus={!note.content} rows={2} maxLength={4000} value={note.content} onChange={(event) => onChange({ content: event.target.value })} className="block w-full field" />
       <div className="flex flex-wrap gap-2">
         <input aria-label="Time" inputMode="decimal" autoComplete="off" value={note.timestamp} onChange={(event) => onChange({ timestamp: event.target.value })} className="w-20 field tabular-nums" />
-        <Button variant="icon" aria-label="Use current time" title="Use current time" onClick={() => onChange({ timestamp: formatTime(video.currentTime) })}><Timer size={18} aria-hidden="true" /></Button>
-        <Button variant="icon" aria-label={note.shapes.length ? "Edit drawing" : "Draw on this note"} title={note.shapes.length ? "Edit drawing" : "Draw on this note"} onClick={onDraw}>{note.shapes.length ? <PencilLine size={18} aria-hidden="true" className="text-accent" /> : <Pencil size={18} aria-hidden="true" />}</Button>
-        <Button variant="icon" aria-label="Remove note" title="Remove note" onClick={onRemove}><Trash2 size={18} aria-hidden="true" /></Button>
-        <Button variant="primary" className="ml-auto" onClick={onDone}>Done</Button>
+        <Button variant="icon" className="grow" aria-label="Use current time" title="Use current time" onClick={() => onChange({ timestamp: formatTime(video.currentTime) })}><Timer size={18} aria-hidden="true" /></Button>
+        <Button variant="icon" className="grow" aria-label={note.shapes.length ? "Edit drawing" : "Draw on this note"} title={note.shapes.length ? "Edit drawing" : "Draw on this note"} onClick={onDraw}>{note.shapes.length ? <PencilLine size={18} aria-hidden="true" className="text-accent" /> : <Pencil size={18} aria-hidden="true" />}</Button>
+        <Button variant="icon" className="grow" aria-label="Remove note" title="Remove note" onClick={onRemove}><Trash2 size={18} aria-hidden="true" /></Button>
+        <Button variant="primary" className="grow" onClick={onDone}>Done</Button>
       </div>
     </div>
   );

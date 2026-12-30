@@ -192,7 +192,7 @@ export function DrawingBoard({ video, initial, onDone, onCancel }: DrawingBoardP
       <div role="group" aria-label="Drawing tools" className="mt-3 space-y-2 px-4 sm:px-0">
         <div className="flex flex-wrap gap-1.5">
           {tools.map(({ tool: value, label, icon: Icon }) => (
-            <Button key={value} variant={tool === value ? "primary" : "icon"} className={tool === value ? "w-11 px-0!" : ""} aria-label={label} title={label} aria-pressed={tool === value} onClick={() => { setTool(value); setDraft(null); }}>
+            <Button key={value} variant={tool === value ? "primary" : "icon"} className={tool === value ? "w-11 grow px-0!" : "grow"} aria-label={label} title={label} aria-pressed={tool === value} onClick={() => { setTool(value); setDraft(null); }}>
               <Icon size={18} aria-hidden="true" />
             </Button>
           ))}
@@ -200,9 +200,9 @@ export function DrawingBoard({ video, initial, onDone, onCancel }: DrawingBoardP
         {tool === "text" && <input aria-label="Text to place" autoFocus autoComplete="off" maxLength={40} value={text} onChange={(event) => setText(event.target.value)} className="block w-full field" />}
         <p role="status" className="text-sm text-muted">{tool === "angle" && draft ? "Now drag the second side, from the corner outwards." : tools.find((item) => item.tool === tool)!.hint}</p>
         <div className="flex flex-wrap gap-2">
-          <Button variant="primary" onClick={() => onDone(shapes)}>Done</Button>
-          <Button disabled={!draft && !shapes.length} onClick={() => draft ? setDraft(null) : setShapes(shapes.slice(0, -1))}><Undo2 size={18} aria-hidden="true" />Undo</Button>
-          <Button onClick={onCancel}>Cancel drawing</Button>
+          <Button variant="primary" className="grow" onClick={() => onDone(shapes)}>Done</Button>
+          <Button className="grow" disabled={!draft && !shapes.length} onClick={() => draft ? setDraft(null) : setShapes(shapes.slice(0, -1))}><Undo2 size={18} aria-hidden="true" />Undo</Button>
+          <Button className="grow" onClick={onCancel}>Cancel drawing</Button>
         </div>
       </div>
     </>,

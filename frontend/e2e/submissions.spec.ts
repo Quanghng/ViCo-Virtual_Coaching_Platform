@@ -202,6 +202,24 @@ test("plays private HLS, seeks, and renews access without replacing the video", 
   await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath("playback.png"), fullPage: true });
 
+  // The chat opens over the page and leaves the clip in sight on wide screens.
+  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  const chat = page.getByRole("region", { name: "Chat" });
+  await expect(chat.getByLabel("Message")).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: testInfo.outputPath("chat.png") });
+  if (testInfo.project.name === "desktop") {
+    const [clipBox, chatBox] = [(await video.boundingBox())!, (await chat.boundingBox())!];
+    expect(chatBox.x).toBeGreaterThanOrEqual(clipBox.x + clipBox.width);
+    await page.setViewportSize({ width: 900, height: 900 });
+    await expect(chat.getByLabel("Message")).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: testInfo.outputPath("chat-tablet.png") });
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.screenshot({ path: testInfo.outputPath("chat-laptop.png") });
+    await page.setViewportSize({ width: 1440, height: 900 });
+  }
+  await chat.getByRole("button", { name: "Close chat" }).click();
+  await expect(chat).toBeHidden();
+
   await page.getByLabel("Speed").selectOption("0.5");
   expect(await video.evaluate((element: HTMLVideoElement) => element.playbackRate)).toBe(0.5);
 
