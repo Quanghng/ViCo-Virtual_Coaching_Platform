@@ -135,6 +135,10 @@ async def storage_webhook(
         )
         if asset is not None:
             uploaded.append(asset)
+        elif not await media_service.is_known_source(db, key):
+            # The submission was deleted while its upload URL still worked.
+            logger.info("Deleting an upload without a media asset")
+            await storage.delete_object(key)
 
     # Commit before publishing so a consumer can never outrun the committed row.
     # If a publish below fails, the 500 makes storage retry, and mark_uploaded

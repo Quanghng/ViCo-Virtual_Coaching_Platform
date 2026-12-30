@@ -4,8 +4,8 @@ import uuid
 import pytest
 from sqlalchemy import select
 
-from app.models import Conversation, Message, MessageType, User
-from app.services import media_service
+from app.models import Conversation, MediaAsset, Message, MessageType, User
+from app.services import media_service, message_service
 from tests.integration.test_submissions import (  # noqa: F401 - fixtures
     anyio_backend,
     authorization,
@@ -239,3 +239,68 @@ async def test_the_coach_choice_cannot_be_left_out(submission_api):  # noqa: F81
         "/api/v1/submissions", headers=authorization(users["member"]), json={"title": "Smash"}
     )
     assert response.status_code == 422
+
+
+async def test_member_edits_a_submission(submission_api):  # noqa: F811
+    client, _, users, _ = submission_api
+    submission_id, _ = await post_clip(submission_api, "coach")
+    url = f"/api/v1/submissions/{submission_id}"
+    change = {"title": " Drop ", "sport": "GYM"}
+    for name, status in (("other_member", 404), ("coach", 403), ("member", 200)):
+        response = await client.patch(url, headers=authorization(users[name]), json=change)
+        assert response.status_code == status
+    assert (response.json()["title"], response.json()["sport"]) == ("Drop", "GYM")
+    member = authorization(users["member"])
+    for change, status in (({"title": " "}, 422), ({}, 422), ({"is_public": True}, 404)):
+        assert (await client.patch(url, headers=member, json=change)).status_code == status
+
+
+async def test_member_deletes_a_submission_with_everything_in_it(submission_api):  # noqa: F811
+    client, sessions, users, storage = submission_api
+    submission_id, asset_id = await post_clip(submission_api)
+    kept, _ = await post_clip(submission_api, "coach")
+    async with sessions.begin() as db:  # As the status consumer does.
+        await message_service.announce_media(db, await db.get(MediaAsset, uuid.UUID(asset_id)))
+    url = f"/api/v1/submissions/{submission_id}"
+    member, coach = authorization(users["member"]), authorization(users["coach"])
+    claim = f"/api/v1/feed/{submission_id}/claim"
+    # Given back once, so there is an older chat too.
+    assert (await client.post(claim, headers=coach)).status_code == 200
+    assert (await client.delete(claim, headers=coach)).status_code == 204
+    assert (await client.post(claim, headers=coach)).status_code == 200
+    review = {"submission_id": submission_id, "feedback": "Good", "annotations": []}
+    assert (await client.post("/api/v1/reviews", headers=coach, json=review)).status_code == 201
+    comment = await client.post(
+        f"/api/v1/feed/{submission_id}/comments", headers=coach, json={"content": "Nice"}
+    )
+    assert comment.status_code < 300, comment.text
+
+    for name, status in (("other_member", 404), ("coach", 403)):
+        response = await client.delete(url, headers=authorization(users[name]))
+        assert response.status_code == status
+    storage.delete_object.assert_not_awaited()
+
+    storage.delete_prefix.side_effect = RuntimeError("storage down")
+    assert (await client.delete(url, headers=member)).status_code == 500
+    assert (await client.get(url, headers=member)).status_code == 200
+
+    storage.delete_prefix.side_effect = None
+    assert (await client.delete(url, headers=member)).status_code == 204
+    owner = users["member"].id
+    storage.delete_object.assert_awaited_with(f"media/{owner}/{asset_id}/source.mp4")
+    storage.delete_prefix.assert_awaited_with(f"derived/{owner}/{asset_id}/")
+    for path in (url, f"/api/v1/media/{asset_id}/play"):
+        assert (await client.get(path, headers=member)).status_code == 404
+    assert (await client.get(f"/api/v1/submissions/{kept}", headers=member)).status_code == 200
+    async with sessions() as db:
+        assert len((await db.scalars(select(Conversation.id))).all()) == 1
+
+
+async def test_delete_waits_for_the_worker(submission_api):  # noqa: F811
+    client, _, users, storage = submission_api
+    submission_id, _ = await post_clip(submission_api, ready=False)
+    response = await client.delete(
+        f"/api/v1/submissions/{submission_id}", headers=authorization(users["member"])
+    )
+    assert response.status_code == 409
+    storage.delete_object.assert_not_awaited()

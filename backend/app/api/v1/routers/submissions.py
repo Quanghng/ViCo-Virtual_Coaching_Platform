@@ -4,14 +4,15 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import RequireRole, get_current_user
+from app.api.deps import RequireRole, get_current_user, get_storage
+from app.core.storage import StorageClient
 from app.db.session import get_db
 from app.models.submission import Submission, SubmissionStatus
 from app.models.user import User, UserRole
 from app.schemas.submission import (
     SubmissionCreate,
     SubmissionRead,
-    SubmissionVisibility,
+    SubmissionUpdate,
 )
 from app.services import submission_service
 
@@ -52,18 +53,33 @@ async def list_submissions(
 
 
 @router.patch("/{submission_id}", response_model=SubmissionRead)
-async def set_visibility(
+async def update_submission(
     submission_id: uuid.UUID,
-    payload: SubmissionVisibility,
+    payload: SubmissionUpdate,
     current_user: Annotated[User, Depends(RequireRole(UserRole.MEMBER))],
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> Submission:
     try:
-        return await submission_service.set_visibility(
+        return await submission_service.update_submission(
             db, current_user, submission_id, **payload.model_dump(exclude_none=True)
         )
     except submission_service.SubmissionNotFound as exc:
         raise HTTPException(status_code=404, detail="Submission not found") from exc
+
+
+@router.delete("/{submission_id}", status_code=204)
+async def delete_submission(
+    submission_id: uuid.UUID,
+    current_user: Annotated[User, Depends(RequireRole(UserRole.MEMBER))],
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
+    storage: Annotated[StorageClient, Depends(get_storage)],
+) -> None:
+    try:
+        await submission_service.delete_submission(db, storage, current_user, submission_id)
+    except submission_service.SubmissionNotFound as exc:
+        raise HTTPException(status_code=404, detail="Submission not found") from exc
+    except submission_service.SubmissionConflict as exc:
+        raise HTTPException(status_code=409, detail="The clip is still being prepared") from exc
 
 
 @router.get("/{submission_id}", response_model=SubmissionRead)

@@ -30,6 +30,8 @@ class StorageClient(Protocol):
 
     async def delete_object(self, key: str) -> None: ...
 
+    async def delete_prefix(self, prefix: str) -> None: ...
+
 
 class S3StorageClient:
     """aioboto3-backed S3-compatible storage client (MinIO / S3 / R2)."""
@@ -107,3 +109,12 @@ class S3StorageClient:
     async def delete_object(self, key: str) -> None:
         async with self._client(public=False) as client:
             await client.delete_object(Bucket=self._bucket, Key=key)
+
+    async def delete_prefix(self, prefix: str) -> None:
+        async with self._client(public=False) as client:
+            pages = client.get_paginator("list_objects_v2").paginate(
+                Bucket=self._bucket, Prefix=prefix
+            )
+            async for page in pages:
+                for item in page.get("Contents", []):
+                    await client.delete_object(Bucket=self._bucket, Key=item["Key"])

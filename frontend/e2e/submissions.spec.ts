@@ -21,7 +21,7 @@ test.afterAll(async () => {
 test("member creates, uploads directly, and recovers persisted status on reload", async ({ page }, testInfo) => {
   const submission: Submission = {
     id: submissionId, member_id: memberId, coach_id: coachId, member_name: "Cleo Member", coach_name: "Tia Coach", coach_is_verified: true, conversation_id: "conversation",
-    title: "Squat technique", is_public: null, is_review_public: false, status: "DRAFT", media_asset: null,
+    title: "Squat technique", sport: "BADMINTON", is_public: null, is_review_public: false, status: "DRAFT", media_asset: null,
     created_at: "2026-09-08T12:00:00Z", updated_at: "2026-09-08T12:00:00Z",
   };
   let created = false;

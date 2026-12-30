@@ -1,11 +1,14 @@
 import uuid
+from typing import Any
 
-from sqlalchemy import Select, false, select, update
+from sqlalchemy import Select, delete, false, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.storage import StorageClient
 from app.models.conversation import Conversation
-from app.models.media_asset import MediaAsset
+from app.models.media_asset import MediaAsset, MediaAssetStatus
+from app.models.message import Message
 from app.models.submission import Sport, Submission, SubmissionStatus
 from app.models.user import User, UserRole
 from app.services.coach_service import SELECTABLE
@@ -105,14 +108,17 @@ async def create_submission(
     return submission
 
 
-async def set_visibility(
-    db: AsyncSession, member: User, submission_id: uuid.UUID, **change: bool
+async def update_submission(
+    db: AsyncSession, member: User, submission_id: uuid.UUID, **change: Any
 ) -> Submission:
-    """Show or hide the member's own feed clip (`is_public`) or its review (`is_review_public`).
+    """Change the title or sport of the member's own submission, or who can see a feed clip
+    (`is_public`) or its review (`is_review_public`).
 
     Clips sent to one coach stay private. Hiding a clip also stops sharing its review.
     """
-    where = [Submission.is_public.is_not(None)]
+    where = []
+    if "is_public" in change or "is_review_public" in change:
+        where = [Submission.is_public.is_not(None)]
     if change.get("is_public") is False:
         change["is_review_public"] = False
     elif change.get("is_review_public") and "is_public" not in change:
@@ -131,6 +137,49 @@ async def set_visibility(
     if changed is None:
         raise SubmissionNotFound
     return await get_submission(db, member, submission_id)
+
+
+async def delete_submission(
+    db: AsyncSession, storage: StorageClient, member: User, submission_id: uuid.UUID
+) -> None:
+    """Delete the member's own submission: its clip, review, chat and comments."""
+    # The clip is locked before the submission, in the order media events lock them.
+    asset = await db.scalar(
+        select(MediaAsset)
+        .join(MediaAsset.submission)
+        .where(Submission.id == submission_id, Submission.member_id == member.id)
+        .with_for_update(of=MediaAsset)
+    )
+    conversation_id = await db.scalar(
+        select(Submission.conversation_id)
+        .where(Submission.id == submission_id, Submission.member_id == member.id)
+        .with_for_update()
+    )
+    if conversation_id is None:
+        raise SubmissionNotFound
+    chats = [Conversation.id == conversation_id]
+    if asset is not None:
+        # The worker would write its files after they were deleted here.
+        # shortcut: a job that outlives the stuck-media timeout can still do that, sweep `derived/` if it happens.
+        if asset.status in (MediaAssetStatus.UPLOADED, MediaAssetStatus.TRANSCODING):
+            raise SubmissionConflict
+        # Storage first: if it fails, the rows stay and the member can try again.
+        await storage.delete_object(asset.storage_key)
+        await storage.delete_prefix(f"derived/{asset.owner_id}/{asset.id}/")
+        # Also the chat with a coach who gave the clip back.
+        # shortcut: finds only the first such chat, link chats to submissions to find them all.
+        chats.append(
+            Conversation.id.in_(
+                select(Message.conversation_id).where(Message.media_asset_id == asset.id)
+            )
+        )
+    chat_ids = (await db.scalars(select(Conversation.id).where(or_(*chats)))).all()
+    for statement in (
+        delete(MediaAsset).where(MediaAsset.submission_id == submission_id),
+        delete(Submission).where(Submission.id == submission_id),
+        delete(Conversation).where(Conversation.id.in_(chat_ids)),
+    ):
+        await db.execute(statement.execution_options(synchronize_session=False))
 
 
 async def reserve_upload(

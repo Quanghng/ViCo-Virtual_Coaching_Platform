@@ -9,6 +9,44 @@ The commands assume `POSTGRES_USER=vico` and `POSTGRES_DB=vico`. Run them from t
 alias dc='docker compose --env-file .env.production -f docker-compose.prod.yaml'
 ```
 
+## Before every deploy: AWS policies
+
+**`git pull` does not update AWS.** The files in `docs/aws/` are copies to apply by hand. If you forget one, the site
+starts normally and only the feature that needs it fails.
+
+1. On the server, before `git pull`, list what changed since the deployed version:
+
+   ```bash
+   git fetch
+   git diff HEAD origin/main -- docs/aws
+   ```
+
+2. No output: nothing to do. Otherwise replace every `<...>` in each changed file and apply it, **before** starting the new version:
+
+   | File in `docs/aws/` | Where to apply it in the AWS console |
+   |---|---|
+   | `iam-policy.json` | IAM → the app user (API and worker) → Permissions |
+   | `iam-policy-backup.json` | IAM → the backup user → Permissions |
+   | `s3-bucket-policy-cloudfront.json` | S3 → the bucket → Permissions → Bucket policy. `bucket-policy.json` is only for the time before CloudFront exists: applying it later stops playback |
+   | `s3-cors.json` | S3 → the bucket → Permissions → CORS. The console takes only the list inside `CORSRules` |
+   | `s3-lifecycle.json` | S3 → the bucket → Management → Lifecycle rules |
+   | `sns-topic-policy.json` | SNS → the topic → Access policy |
+   | `cloudfront-distribution.md` | CloudFront → the distribution (settings, not a policy) |
+
+   If a change takes a permission away, apply it after the new version runs, because the old one may still need it.
+
+3. After the deploy, check on the site: upload a clip, play it, set a profile photo, then delete that clip.
+
+Changes that AWS resources created from older files still need (a first deploy with today's files has them all):
+
+| Change | File | Without it |
+|---|---|---|
+| `s3:DeleteObject` on `derived/*` | `iam-policy.json` | Members cannot delete a submission whose clip was processed |
+| Read, write and delete on `avatars/*` | `iam-policy.json` | Profile photos cannot be saved or removed |
+| CloudFront may read `avatars/*` | `s3-bucket-policy-cloudfront.json` | Profile photos do not load |
+
+When you change a file in `docs/aws/`, add a line here.
+
 ## First deploy
 
 ### 1. AWS
@@ -64,6 +102,8 @@ dc exec backup restore.sh
 ```
 
 ## Update
+
+First do "Before every deploy: AWS policies" above.
 
 ```bash
 git rev-parse HEAD             # note it: this is the version to roll back to

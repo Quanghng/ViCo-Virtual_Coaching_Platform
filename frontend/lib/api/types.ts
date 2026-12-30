@@ -113,6 +113,8 @@ export interface Submission {
   coach_is_verified: boolean;
   conversation_id: string;
   title: string;
+  /** null on clips from before sport tags. */
+  sport: Sport | null;
   /** Whether a feed clip is shown in the feed; null for a clip sent to one coach. */
   is_public: boolean | null;
   /** Whether the member shows the review with the public clip. */

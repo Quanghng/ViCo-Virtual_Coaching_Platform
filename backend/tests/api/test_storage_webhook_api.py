@@ -106,3 +106,14 @@ def test_oversized_upload_is_deleted_and_failed(webhook):
     reject_upload.assert_awaited_once()
     mark_uploaded.assert_not_awaited()
     broker.publish_media_event.assert_not_awaited()
+
+
+@pytest.mark.parametrize("known", [True, False])
+def test_upload_of_a_deleted_submission_is_removed(webhook, monkeypatch, known):
+    client, storage, broker, mark_uploaded, _ = webhook
+    mark_uploaded.return_value = None
+    monkeypatch.setattr(media_service, "is_known_source", AsyncMock(return_value=known))
+    response = client.post("/api/v1/webhooks/storage", json=notification(), headers=AUTH)
+    assert response.json() == {"processed": 0}
+    assert storage.delete_object.await_count == (0 if known else 1)
+    broker.publish_media_event.assert_not_awaited()

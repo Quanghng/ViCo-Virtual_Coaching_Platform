@@ -5,19 +5,21 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ArrowLeft, CircleCheck, CircleDashed, LoaderCircle } from "lucide-react";
 
-import { Button, buttonClass } from "@/components/Button";
+import { Button } from "@/components/Button";
 import { Message } from "@/components/Message";
 import { PersonLink } from "@/components/PersonLink";
 import { StatusBadge } from "@/components/StatusBadge";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
+import { Comments } from "@/app/feed/_components/Comments";
 import { MediaUploader } from "@/app/upload/_components/MediaUploader";
 import { ChatPanel } from "@/app/submissions/_components/ChatPanel";
 import { MediaPlayer } from "@/app/submissions/_components/MediaPlayer";
 import { ReviewPanel } from "@/app/submissions/_components/ReviewPanel";
 import { Timeline } from "@/app/submissions/_components/Timeline";
-import type { Submission, SubmissionStatus } from "@/lib/api/types";
+import type { Submission, SubmissionStatus, User } from "@/lib/api/types";
+import { commentErrorMessage } from "@/lib/hooks/useComments";
 import { useCurrentUser } from "@/lib/hooks/useCurrentUser";
-import { releaseErrorMessage, useReleaseClip, useSetVisibility } from "@/lib/hooks/useFeed";
+import { releaseErrorMessage, useClip, useReleaseClip, useUpdateSubmission } from "@/lib/hooks/useFeed";
 import { useReview } from "@/lib/hooks/useReview";
 import { submissionErrorMessage, useSubmission } from "@/lib/hooks/useSubmissions";
 
@@ -47,7 +49,7 @@ function ClipProgress({ status }: { status: SubmissionStatus }) {
 
 /** Who can watch a feed clip, with the switch for its member. */
 function FeedVisibility({ submission, userId }: { submission: Submission; userId: string }) {
-  const change = useSetVisibility(userId, submission.id);
+  const change = useUpdateSubmission(userId, submission.id);
   const shown = submission.is_public;
   const shared = submission.is_review_public;
   const reviewed = submission.status === "REVIEWED";
@@ -69,11 +71,16 @@ function FeedVisibility({ submission, userId }: { submission: Submission; userId
       <div className="flex flex-wrap gap-3">
         <Button disabled={change.isPending} onClick={() => change.mutate({ is_public: !shown })}>{shown ? "Make private" : "Make public"}</Button>
         {shown && <Button disabled={change.isPending} onClick={() => change.mutate({ is_review_public: !shared })}>{shared ? "Stop sharing the review" : "Share the review"}</Button>}
-        {["READY", "REVIEWED"].includes(submission.status) && <Link href={`/feed/${submission.id}`} className={buttonClass()}>See comments</Link>}
       </div>
       {change.isError && <Message tone="error" className="text-sm">{submissionErrorMessage(change.error)}</Message>}
     </section>
   );
+}
+
+function ClipComments({ submissionId, user }: { submissionId: string; user: User }) {
+  const clip = useClip(user.id, submissionId);
+  if (clip.isError) return <Message tone="error">{commentErrorMessage(clip.error)}</Message>;
+  return clip.data ? <Comments clip={clip.data} user={user} /> : <p role="status">Loading comments...</p>;
 }
 
 function GiveBack({ submission, userId }: { submission: Submission; userId: string }) {
@@ -142,7 +149,7 @@ export function SubmissionDetail({ submissionId }: { submissionId: string }) {
       )}
       {submission && !query.isError && (
         // The bottom padding lets the end of the page scroll clear of the chat button.
-        <div className={submission.coach_id ? "grid gap-8 pb-20 xl:grid-cols-[minmax(0,1fr)_22rem]" : "mx-auto max-w-5xl"}>
+        <div className={submission.coach_id ? "grid gap-8 pb-20 xl:grid-cols-[minmax(0,1fr)_22rem] xl:grid-rows-[auto_1fr]" : "mx-auto grid max-w-5xl gap-8"}>
           <div className="min-w-0 space-y-6">
             {!playable && header}
             {asset && playable && (
@@ -160,7 +167,7 @@ export function SubmissionDetail({ submissionId }: { submissionId: string }) {
           </div>
           {submission.coach_id && (
             <>
-              <div className="min-w-0">
+              <div className="min-w-0 xl:row-span-2">
                 {submission.coach_id === userId && submission.is_public !== null && (
                   <p className="card mb-6 text-sm">
                     {submission.is_review_public
@@ -172,6 +179,10 @@ export function SubmissionDetail({ submissionId }: { submissionId: string }) {
               </div>
               <ChatPanel key={submission.conversation_id} conversationId={submission.conversation_id} userId={user.data.id} coachName={submission.coach_name} />
             </>
+          )}
+          {/* Last, so on a phone the review comes before the comments. */}
+          {isOwner && submission.is_public !== null && ["READY", "REVIEWED"].includes(submission.status) && (
+            <div className="min-w-0"><ClipComments submissionId={submission.id} user={user.data} /></div>
           )}
         </div>
       )}

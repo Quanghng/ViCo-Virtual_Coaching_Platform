@@ -438,7 +438,7 @@ Decided 2026-12-29. ViCo leans toward a social network: a member can post a clip
 - **Part 1 is done:** everything above. The rules are in `docs/ARCHITECTURE.md` §6.4 "Feed".
 - **Part 2, left:** because members see each other's clips, it also needs reporting, hiding and blocking before the public launch.
 - Decided 2026-12-29: a clip stays public after a coach claims and reviews it, and its member can make it private (or public again) at any time. A coach can give back a clip they claimed and have not reviewed. Both are done.
-- The chat is not public, and neither is the feedback unless the member shares it. Deleting a submission is Phase 13.
+- The chat is not public, and neither is the feedback unless the member shares it. Members can delete a submission from "My submissions".
 
 ### Profiles (design approved 2026-12-30, step 1 of 3 done)
 
@@ -498,7 +498,7 @@ A failed upload is a dead end today. This is B2.
 Clips show identifiable people, so users must be able to remove them.
 
 **Scope**
-- Members can delete a submission: rows, source clip and derived files. Users can delete their account, and an admin can deactivate one.
+- Done early: members can delete a submission: rows, source clip and derived files. Still open: users can delete their account, and an admin can deactivate one.
 - Storage deletion is retried until it succeeds, so a storage error never leaves clips behind silently.
 - Users can download their own account data.
 - Privacy policy and terms pages, linked at sign-up, with the acceptance recorded.

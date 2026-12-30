@@ -97,10 +97,40 @@ export function useReleaseClip(userId: string | undefined, submissionId: string)
   });
 }
 
-export function useSetVisibility(userId: string | undefined, submissionId: string) {
+export function deleteErrorMessage(error: unknown): string {
+  return isAxiosError(error) && error.response?.status === 409 ? "This clip is still being prepared. Delete it once that is done." : submissionErrorMessage(error);
+}
+
+/** Deletes or hides several submissions. One that fails does not stop the others. */
+export function useChangeSubmissions(userId: string | undefined) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (change: { is_public: boolean } | { is_review_public: boolean }) => {
+    mutationFn: async ({ ids, change }: { ids: string[]; change: "delete" | "hide" }) => {
+      const done: string[] = [];
+      let error: unknown = null;
+      for (const id of ids) {
+        const url = `/api/v1/submissions/${encodeURIComponent(id)}`;
+        try {
+          await (change === "delete" ? apiClient.delete(url) : apiClient.patch(url, { is_public: false }));
+          done.push(id);
+        } catch (reason) {
+          error = reason;
+        }
+      }
+      return { done, failed: ids.length - done.length, error };
+    },
+    onSuccess: ({ done }) => {
+      for (const id of done) queryClient.removeQueries({ queryKey: submissionDetailOptions(userId, id).queryKey });
+      void queryClient.invalidateQueries({ queryKey: ["submissions", userId, "list"] });
+      void queryClient.invalidateQueries({ queryKey: ["feed", userId] });
+    },
+  });
+}
+
+export function useUpdateSubmission(userId: string | undefined, submissionId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (change: Partial<Pick<Submission, "title" | "sport" | "is_public" | "is_review_public">>) => {
       const { data } = await apiClient.patch<Submission>(`/api/v1/submissions/${encodeURIComponent(submissionId)}`, change);
       return data;
     },

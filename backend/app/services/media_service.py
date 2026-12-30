@@ -134,6 +134,12 @@ async def mark_uploaded(
     )
 
 
+async def is_known_source(db: AsyncSession, storage_key: str) -> bool:
+    return await db.scalar(
+        select(MediaAsset.id).where(MediaAsset.storage_key == storage_key)
+    ) is not None
+
+
 async def reject_upload(
     db: AsyncSession,
     *,

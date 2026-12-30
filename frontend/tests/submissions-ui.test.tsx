@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SubmissionList } from "@/app/submissions/_components/SubmissionList";
@@ -6,7 +6,7 @@ import { SubmissionDetail } from "@/app/submissions/_components/SubmissionDetail
 import type { Submission, User } from "@/lib/api/types";
 
 const mocks = vi.hoisted(() => ({
-  setPublic: vi.fn(), release: vi.fn(), user: vi.fn(), list: vi.fn(), detail: vi.fn(), create: vi.fn(), push: vi.fn(), upload: vi.fn(), coaches: vi.fn(),
+  update: vi.fn(), change: vi.fn(), clip: vi.fn(), release: vi.fn(), user: vi.fn(), list: vi.fn(), detail: vi.fn(), create: vi.fn(), push: vi.fn(), upload: vi.fn(), coaches: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: mocks.push }) }));
 vi.mock("@/lib/hooks/useCurrentUser", () => ({ useCurrentUser: mocks.user }));
@@ -26,18 +26,20 @@ vi.mock("@/lib/hooks/useSubmissions", async (importOriginal) => ({
   useSubmissions: mocks.list, useSubmission: mocks.detail, useCreateSubmission: mocks.create,
 }));
 vi.mock("@/lib/hooks/useFeed", () => ({
-  useSetVisibility: () => ({ mutate: mocks.setPublic }), useReleaseClip: () => ({ mutate: mocks.release }), releaseErrorMessage: () => "",
+  useUpdateSubmission: () => ({ mutate: mocks.update, reset: vi.fn() }), useChangeSubmissions: () => ({ mutate: mocks.change, reset: vi.fn() }), deleteErrorMessage: () => "",
+  useClip: mocks.clip, useReleaseClip: () => ({ mutate: mocks.release }), releaseErrorMessage: () => "",
 }));
 vi.mock("@/lib/hooks/useCoaches", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/hooks/useCoaches")>(),
   useCoaches: mocks.coaches,
 }));
 vi.mock("@/app/upload/_components/MediaUploader", () => ({ MediaUploader: (props: unknown) => { mocks.upload(props); return <div data-testid="uploader" />; } }));
+vi.mock("@/app/feed/_components/Comments", () => ({ Comments: () => <h2>Comments</h2> }));
 vi.mock("@/app/submissions/_components/MediaPlayer", () => ({ MediaPlayer: ({ assetId, userId }: { assetId: string; userId: string }) => <div data-testid="player" data-asset={assetId} data-user={userId} /> }));
 
 const submission: Submission = {
   id: "submission-id", member_id: "member", coach_id: "coach", member_name: "Cleo Member", coach_name: "Tia Coach", coach_is_verified: false, conversation_id: "conversation",
-  title: "Squat technique", is_public: null, is_review_public: false, status: "DRAFT", created_at: "2026-09-08T12:00:00Z", updated_at: "2026-09-08T12:00:00Z", media_asset: null,
+  title: "Squat technique", sport: null, is_public: null, is_review_public: false, status: "DRAFT", created_at: "2026-09-08T12:00:00Z", updated_at: "2026-09-08T12:00:00Z", media_asset: null,
 };
 const create = vi.fn();
 
@@ -47,6 +49,7 @@ beforeEach(() => {
   mocks.detail.mockReturnValue({ data: submission, refetch: vi.fn() });
   mocks.create.mockReturnValue({ mutateAsync: create });
   create.mockResolvedValue(submission);
+  mocks.clip.mockReturnValue({ data: {} });
   mocks.coaches.mockReturnValue({ data: [{ id: "coach", full_name: "Tia Coach", specialization: "Squats", bio: "Ten years of coaching.", is_verified: false }] });
 });
 
@@ -82,6 +85,7 @@ describe("submission screens", () => {
     render(<SubmissionDetail submissionId="submission-id" />);
     expect(screen.getByTestId("player")).toBeTruthy();
     expect(screen.getByText(/This clip is public/)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Comments" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Chat" })).toBeNull();
   });
 
@@ -92,9 +96,39 @@ describe("submission screens", () => {
     mocks.detail.mockReturnValue({ data: { ...submission, is_public: true, status: "REVIEWED" }, refetch: vi.fn() });
     render(<SubmissionDetail submissionId="submission-id" />);
     fireEvent.click(screen.getByRole("button", { name: "Make private" }));
-    expect(mocks.setPublic).toHaveBeenCalledWith({ is_public: false });
+    expect(mocks.update).toHaveBeenCalledWith({ is_public: false });
     fireEvent.click(screen.getByRole("button", { name: "Share the review" }));
-    expect(mocks.setPublic).toHaveBeenLastCalledWith({ is_review_public: true });
+    expect(mocks.update).toHaveBeenLastCalledWith({ is_review_public: true });
+  });
+
+  it("lets the member edit, hide and delete only after Edit submissions", () => {
+    mocks.list.mockReturnValue({ data: [{ ...submission, is_public: true }, { ...submission, id: "direct", title: "Drop" }], refetch: vi.fn() });
+    render(<SubmissionList />);
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^(Edit Squat|Delete|Make private)/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Edit submissions" }));
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Delete" }).disabled).toBe(true);
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Drop" }));
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Make private" }).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Delete (1)" }));
+    // Another selection needs another confirmation.
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Squat technique" }));
+    expect(screen.queryByRole("button", { name: /Yes, delete/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Make private (1)" }));
+    expect(mocks.change.mock.lastCall?.[0]).toEqual({ ids: ["submission-id"], change: "hide" });
+    fireEvent.click(screen.getByRole("button", { name: "Delete (2)" }));
+    expect(mocks.change).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Yes, delete them" }));
+    expect(mocks.change.mock.lastCall?.[0]).toEqual({ ids: ["submission-id", "direct"], change: "delete" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit Squat technique" }));
+    const form = screen.getByRole("form", { name: "Edit Squat technique" });
+    fireEvent.change(within(form).getByLabelText("Title"), { target: { value: " Deep squat " } });
+    fireEvent.submit(form);
+    expect(mocks.update.mock.lastCall?.[0]).toEqual({ title: "Deep squat" });
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.queryByRole("checkbox")).toBeNull();
   });
 
   it("tells the coach of a feed clip who can read the review", () => {
@@ -130,6 +164,7 @@ describe("submission screens", () => {
     mocks.user.mockReturnValue({ data: { id: "other", role } });
     render(<SubmissionList />);
     expect(screen.queryByRole("button", { name: "Create submission" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit submissions" })).toBeNull();
     expect(screen.getByRole("link", { name: /Squat technique/ }).getAttribute("href")).toBe("/submissions/submission-id");
   });
 

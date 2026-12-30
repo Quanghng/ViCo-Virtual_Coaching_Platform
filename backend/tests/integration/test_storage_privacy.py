@@ -50,4 +50,5 @@ async def test_bucket_is_private_and_signed_urls_expire():
             await asyncio.sleep(2)
             assert (await http.get(short)).status_code == 403
         finally:
-            await storage.delete_object(key)
+            await storage.delete_prefix(key.removesuffix("probe.txt"))
+        assert await storage.head_object(key) is None

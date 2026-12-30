@@ -416,6 +416,10 @@ after a coach claims and reviews it.
   clip at any time. A private clip can be opened by its member, its coach and administrators, and
   cannot be claimed. New playback requests fail at once; a segment URL that is already signed works
   until it expires (five minutes at most).
+* The same `PATCH` changes the `title` and `sport` of any of the member's own submissions.
+* `DELETE /api/v1/submissions/{id}` deletes the member's own submission with its clip, review, chat, comments
+  and notifications. Storage goes first, so if it fails the rows stay and the member can try again. While the
+  worker prepares the clip it is `409`. An upload that lands after the delete is removed by the storage webhook.
 * **Shared reviews:** `is_review_public` on the same `PATCH` lets the member show the review, with its notes
   and drawings, to everyone signed in (`GET /api/v1/reviews/{submission_id}`). It can be set before the
   review is written, and the coach's page says so before they write. It needs a public clip (a check
@@ -1291,7 +1295,8 @@ Scope and acceptance checks for Iterations 6 and 7 are in `PLAN.md`.
 
 * [ ] Email verification, password reset and review notifications through the notification worker (Phase 11).
 * [ ] Upload retry and abandoned-upload cleanup (Phase 12).
-* [ ] Submission and account deletion, data download and legal pages (Phase 13).
+* [x] Members edit and delete their own submissions (from Phase 13; `test_feed.py`).
+* [ ] Account deletion, data download and legal pages (Phase 13).
 * [ ] Pilot fixes, and the Phase 11-13 screens brought to the same design and accessibility level (Phase 14).
 * [ ] Security review, load test, restore test and launch (Phase 15).
 
